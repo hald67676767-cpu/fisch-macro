@@ -1,6 +1,8 @@
 package com.fischmacro;
 
+import java.util.Objects;
 import java.util.function.IntBinaryOperator;
+import java.util.stream.IntStream;
 
 /** Finds the fish and control bar. left/right/y describe the middle line of the reel track. */
 final class Reel {
@@ -43,11 +45,13 @@ final class Reel {
                 dx[k * 5 + j] = (int) Math.round(d * Math.cos(k * Math.PI / 24));
                 dy[k * 5 + j] = (int) Math.round(d * Math.sin(k * Math.PI / 24));
             }
-        for (int y = (int) (h * .1f); y < h * .8f; y += 3)
+        // Search rows on all CPU cores at once.
+        return IntStream.iterate((int) (h * .1f), y -> y < h * .8f, y -> y + 3).boxed().parallel().map(y -> {
             for (int x = (int) (w * .1f); x < w * .9f; x += 3)
                 if (onRing(pixel, x, y, dx, dy, 6, 6) >= 6 && onRing(pixel, x, y, dx, dy, 1, 36) >= 36)
                     return new int[] {x, y};
-        return null;
+            return null;
+        }).filter(Objects::nonNull).findAny().orElse(null);
     }
 
     // Counts angles (every step-th) where the ring is brighter than just inside and outside it.

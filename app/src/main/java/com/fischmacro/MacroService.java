@@ -22,12 +22,17 @@ import android.view.*;
 import android.view.accessibility.AccessibilityEvent;
 import android.widget.*;
 import java.nio.ByteBuffer;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.IntBinaryOperator;
 
 public class MacroService extends AccessibilityService {
     static MacroService instance;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Path touch = new Path();
+    private final ExecutorService scanner = Executors.newSingleThreadExecutor();
+    private byte[] copy = new byte[0];
+    private boolean scanning;
     private WindowManager windows;
     private SharedPreferences saved;
     private View target;
@@ -208,7 +213,7 @@ public class MacroService extends AccessibilityService {
             if (rod == 3) timing(Reel.tapMarker(pixel, image.getWidth(), image.getHeight()), image);
             long now = image.getTimestamp();
             if (found == null) {
-                if (now - lastTime > 250_000_000) idle(pixel, image, now); // ignore brief flickers
+                if (now - lastTime > 250_000_000) idle(image, now); // ignore brief flickers
                 if (now - lastTime > 1_000_000_000) forceUntil = nextForce = 0; // next fish
             } else {
                 nextCast = now + 2_500_000_000L; // after this fish
@@ -238,11 +243,32 @@ public class MacroService extends AccessibilityService {
     }
 
     // No reel on screen: press SHAKE when it shows, and cast again when nothing is happening.
-    private void idle(IntBinaryOperator pixel, Image image, long now) {
+    private void idle(Image image, long now) {
         hold = now < castEnd; // a cast is a one second hold on the red circle
         if (hold || now - looked < 200_000_000) return;
         looked = now;
-        int[] shake = Reel.shake(pixel, image.getWidth(), image.getHeight());
+        if (scanning) return;
+        // The SHAKE search is slow, so copy the screen and search it in the background.
+        Image.Plane plane = image.getPlanes()[0];
+        ByteBuffer pixels = plane.getBuffer().duplicate();
+        pixels.rewind();
+        if (copy.length != pixels.remaining()) copy = new byte[pixels.remaining()];
+        pixels.get(copy);
+        int rowBytes = plane.getRowStride(), pixelBytes = plane.getPixelStride();
+        int width = image.getWidth(), height = image.getHeight();
+        scanning = true;
+        scanner.execute(() -> {
+            int[] shake = Reel.shake((x, y) -> {
+                int i = y * rowBytes + x * pixelBytes;
+                return (copy[i] & 255) << 16 | (copy[i + 1] & 255) << 8 | (copy[i + 2] & 255);
+            }, width, height);
+            main.post(() -> scanned(shake, now));
+        });
+    }
+
+    private void scanned(int[] shake, long now) {
+        scanning = false;
+        if (!running || lastTime > now) return; // stopped, or a reel started meanwhile
         if (shake != null) {
             tap(shake[0], shake[1]);
             nextCast = now + 12_000_000_000L;
@@ -315,6 +341,7 @@ public class MacroService extends AccessibilityService {
 
     @Override public void onDestroy() {
         instance = null;
+        scanner.shutdown();
         if (projection != null) projection.stop();
         super.onDestroy();
     }
