@@ -17,6 +17,7 @@ import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.*;
 import android.view.accessibility.AccessibilityEvent;
 import android.widget.*;
@@ -42,7 +43,8 @@ public class MacroService extends AccessibilityService {
     private long markerTime, tapped;
     private int left, right, row;
     private float lastError, speed;
-    private long lastTime, switched;
+    private long lastTime, switched, pressed;
+    private ScrollView list;
 
     @Override protected void onServiceConnected() {
         instance = this;
@@ -54,7 +56,7 @@ public class MacroService extends AccessibilityService {
         ring.setStroke(3, 0xFFFF0000);
         target = new View(this);
         target.setBackground(ring);
-        add(target, 100, saved.getInt("x", 300), saved.getInt("y", 600));
+        add(target, 100, 100, saved.getInt("x", 300), saved.getInt("y", 600));
         drag(target, target);
 
         LinearLayout menu = new LinearLayout(this);
@@ -69,13 +71,9 @@ public class MacroService extends AccessibilityService {
             else startActivity(new Intent(this, CaptureActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         });
         rod = saved.getInt("rod", 0);
-        rodButton = button(menu, "Rod: " + Reel.RODS[rod], () -> {
-            rod = (rod + 1) % Reel.RODS.length;
-            rodButton.setText("Rod: " + Reel.RODS[rod]);
-            saved.edit().putInt("rod", rod).apply();
-        });
+        rodButton = button(menu, "Rod: " + Reel.RODS[rod], () -> showRods(menu));
         button(menu, "Off", this::disableSelf);
-        add(menu, WindowManager.LayoutParams.WRAP_CONTENT, 0, 200);
+        add(menu, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, 0, 200);
         drag(handle, menu);
     }
 
@@ -87,8 +85,39 @@ public class MacroService extends AccessibilityService {
         return button;
     }
 
-    private void add(View view, int size, int x, int y) {
-        WindowManager.LayoutParams p = new WindowManager.LayoutParams(size, size,
+    // A list under the Rod button, three rows tall; scroll for the rest.
+    private void showRods(LinearLayout menu) {
+        if (list != null) {
+            closeRods();
+            return;
+        }
+        LinearLayout items = new LinearLayout(this);
+        items.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < Reel.RODS.length; i++) {
+            int choice = i;
+            button(items, Reel.RODS[i], () -> {
+                rod = choice;
+                rodButton.setText("Rod: " + Reel.RODS[rod]);
+                saved.edit().putInt("rod", rod).apply();
+                closeRods();
+            });
+        }
+        list = new ScrollView(this);
+        list.setBackgroundColor(0xCC000000);
+        list.setScrollbarFadingEnabled(false);
+        list.addView(items);
+        WindowManager.LayoutParams at = (WindowManager.LayoutParams) menu.getLayoutParams();
+        add(list, Math.max(rodButton.getWidth(), 350), rodButton.getHeight() * 3,
+                at.x + rodButton.getLeft(), at.y + menu.getHeight());
+    }
+
+    private void closeRods() {
+        if (list != null) windows.removeView(list);
+        list = null;
+    }
+
+    private void add(View view, int width, int height, int x, int y) {
+        WindowManager.LayoutParams p = new WindowManager.LayoutParams(width, height,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
         p.gravity = Gravity.TOP | Gravity.LEFT;
@@ -115,6 +144,7 @@ public class MacroService extends AccessibilityService {
 
     private void run(boolean on) {
         if (on) {
+            closeRods();
             // Where Fisch draws the reel bar, as fractions of the screen.
             left = Math.round(reader.getWidth() * .2983f);
             right = Math.round(reader.getWidth() * .7013f);
@@ -182,7 +212,7 @@ public class MacroService extends AccessibilityService {
                 float at = (found[0] - left) / (float) width, half = found[2] / 2f / width;
                 boolean want = at < half ? false : at > 1 - half ? true
                         : Math.abs(ahead) > found[2] * .17f ? ahead > 0 : hold;
-                if (want != hold && now - switched > 150_000_000) { // no rapid switching
+                if (want != hold && now - switched > 300_000_000) { // 0.3 s cooldown
                     hold = want;
                     switched = now;
                 }
@@ -211,9 +241,11 @@ public class MacroService extends AccessibilityService {
 
     // Keeps one finger down in short chained pieces for as long as "hold" is true.
     private void pump() {
-        if (busy || (!hold && stroke == null && !tapNow)) return;
+        boolean press = hold && stroke == null && SystemClock.uptimeMillis() - pressed >= 300;
+        if (busy || (!press && stroke == null && !tapNow)) return;
         GestureDescription.Builder gesture = new GestureDescription.Builder();
-        if (hold || stroke != null) {
+        if (press || stroke != null) {
+            if (press) pressed = SystemClock.uptimeMillis();
             GestureDescription.StrokeDescription next = stroke == null
                     ? new GestureDescription.StrokeDescription(touch, 0, 60, hold)
                     : stroke.continueStroke(touch, 0, 60, hold);
