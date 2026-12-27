@@ -168,14 +168,21 @@ public class MacroService extends AccessibilityService {
                     int i = y * plane.getRowStride() + x * plane.getPixelStride();
                     return (pixels.get(i) & 255) << 16 | (pixels.get(i + 1) & 255) << 8 | (pixels.get(i + 2) & 255);
                 }, left, right, row);
-            if (found == null) hold = false;
-            else {
+            long now = image.getTimestamp();
+            if (found == null) {
+                if (now - lastTime > 250_000_000) hold = false; // ignore brief flickers
+            } else {
                 // Holding moves the bar right. Aim slightly ahead so it doesn't overshoot.
+                int width = right - left;
                 float error = found[0] - found[1];
-                long now = image.getTimestamp();
                 float seconds = Math.max((now - lastTime) / 1e9f, .001f);
                 speed = seconds > .2f ? 0 : (speed + (error - lastError) / seconds) / 2;
-                hold = error + .15f * speed > 0;
+                float ahead = error + .15f * speed;
+                // Near an edge: rest the bar against that wall. Elsewhere: only switch
+                // once the fish is clearly off centre, so it holds instead of spamming.
+                if (found[0] < left + width * .2f) hold = false;
+                else if (found[0] > right - width * .2f) hold = true;
+                else if (Math.abs(ahead) > width * .1f) hold = ahead > 0;
                 lastError = error;
                 lastTime = now;
             }
