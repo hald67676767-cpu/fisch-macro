@@ -37,7 +37,8 @@ public class MacroService extends AccessibilityService {
     private WindowManager windows;
     private SharedPreferences saved;
     private View target;
-    private Button start, rodButton, forceButton;
+    private Button start, rodButton, forceButton, recordButton;
+    private Recorder recorder;
     private final Reel reel = new Reel();
     private int rod;
     private MediaProjection projection;
@@ -87,9 +88,33 @@ public class MacroService extends AccessibilityService {
             saved.edit().putBoolean("force", force).apply();
         });
         forceButton.setVisibility(rod == 3 ? View.VISIBLE : View.GONE);
+        recordButton = button(menu, "Record", this::record);
         button(menu, "Off", this::disableSelf);
         add(menu, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, 0, 200);
         drag(handle, menu);
+    }
+
+    private void record() {
+        if (recorder != null) {
+            recorder.stop();
+        } else if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != 0) { // needed for game sound
+            startActivity(new Intent(this, CaptureActivity.class).putExtra("sound", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } else if (projection == null) {
+            say("Press Start first, then Record");
+        } else try {
+            recorder = new Recorder(this, projection, reader.getWidth(), reader.getHeight(), () -> {
+                recorder = null;
+                recordButton.setText("Record");
+                say("Recording saved in Movies/FischMacro");
+            });
+            recordButton.setText("Stop rec");
+        } catch (Exception e) {
+            say("Can't record: " + e.getMessage());
+        }
+    }
+
+    private void say(String text) {
+        Toast.makeText(this, text, Toast.LENGTH_LONG).show();
     }
 
     private Button button(LinearLayout menu, String label, Runnable action) {
@@ -187,6 +212,7 @@ public class MacroService extends AccessibilityService {
         projection.registerCallback(new MediaProjection.Callback() {
             @Override public void onStop() {
                 projection = null;
+                if (recorder != null) recorder.stop();
                 reader.close();
                 run(false);
             }
@@ -203,7 +229,9 @@ public class MacroService extends AccessibilityService {
 
     private void frame(ImageReader source) {
         try (Image image = source.acquireLatestImage()) {
-            if (image == null || !running) return;
+            if (image == null) return;
+            if (recorder != null) recorder.frame(image);
+            if (!running) return;
             Image.Plane plane = image.getPlanes()[0];
             ByteBuffer pixels = plane.getBuffer();
             IntBinaryOperator pixel = (x, y) -> {
@@ -349,6 +377,7 @@ public class MacroService extends AccessibilityService {
     @Override public void onDestroy() {
         instance = null;
         scanner.shutdown();
+        if (recorder != null) recorder.stop();
         if (projection != null) projection.stop();
         super.onDestroy();
     }
