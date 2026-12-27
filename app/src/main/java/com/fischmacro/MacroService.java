@@ -21,6 +21,7 @@ import android.view.*;
 import android.view.accessibility.AccessibilityEvent;
 import android.widget.*;
 import java.nio.ByteBuffer;
+import java.util.function.IntBinaryOperator;
 
 public class MacroService extends AccessibilityService {
     static MacroService instance;
@@ -35,7 +36,10 @@ public class MacroService extends AccessibilityService {
     private MediaProjection projection;
     private ImageReader reader;
     private GestureDescription.StrokeDescription stroke;
-    private boolean running, hold, busy;
+    private boolean running, hold, busy, tapNow;
+    private final Path tapBox = new Path();
+    private int marker = -1;
+    private long markerTime, tapped;
     private int left, right, row;
     private float lastError, speed;
     private long lastTime, switched;
@@ -117,11 +121,13 @@ public class MacroService extends AccessibilityService {
             row = Math.round(reader.getHeight() * .856f);
             int[] at = new int[2];
             target.getLocationOnScreen(at);
+            tapBox.reset();
+            tapBox.moveTo(reader.getWidth() * .5f, reader.getHeight() * .206f);
             touch.reset();
             touch.moveTo(at[0] + target.getWidth() / 2f, at[1] + target.getHeight() / 2f);
         }
         running = on;
-        hold = false;
+        hold = tapNow = false;
         start.setText(on ? "Stop" : "Start");
         target.setVisibility(on ? View.INVISIBLE : View.VISIBLE);
         pump();
@@ -155,11 +161,12 @@ public class MacroService extends AccessibilityService {
             if (image == null || !running) return;
             Image.Plane plane = image.getPlanes()[0];
             ByteBuffer pixels = plane.getBuffer();
-            int[] found = null;
-            found = reel.find((x, y) -> {
-                    int i = y * plane.getRowStride() + x * plane.getPixelStride();
-                    return (pixels.get(i) & 255) << 16 | (pixels.get(i + 1) & 255) << 8 | (pixels.get(i + 2) & 255);
-                }, rod, left, right, row);
+            IntBinaryOperator pixel = (x, y) -> {
+                int i = y * plane.getRowStride() + x * plane.getPixelStride();
+                return (pixels.get(i) & 255) << 16 | (pixels.get(i + 1) & 255) << 8 | (pixels.get(i + 2) & 255);
+            };
+            int[] found = reel.find(pixel, rod, left, right, row);
+            if (rod == 3) timing(Reel.tapMarker(pixel, image.getWidth(), image.getHeight()), image);
             long now = image.getTimestamp();
             if (found == null) {
                 if (now - lastTime > 250_000_000) hold = false; // ignore brief flickers
@@ -186,14 +193,36 @@ public class MacroService extends AccessibilityService {
         }
     }
 
+    // Black Fairy: tap the TAP box as the marker reaches the middle of the knife.
+    private void timing(int x, Image image) {
+        long now = image.getTimestamp();
+        if (x >= 0 && marker >= 0 && now > markerTime && now - markerTime < 200_000_000) {
+            float middle = image.getWidth() * .5f;
+            float ahead = x + (x - marker) * (70_000_000f / (now - markerTime)); // allow 70 ms for the tap to land
+            boolean arrives = (x - middle) * (ahead - middle) <= 0 || Math.abs(ahead - middle) < 12;
+            if (arrives && now - tapped > 400_000_000) {
+                tapNow = true;
+                tapped = now;
+            }
+        }
+        marker = x;
+        markerTime = now;
+    }
+
     // Keeps one finger down in short chained pieces for as long as "hold" is true.
     private void pump() {
-        if (busy || (!hold && stroke == null)) return;
-        GestureDescription.StrokeDescription next = stroke == null
-                ? new GestureDescription.StrokeDescription(touch, 0, 60, hold)
-                : stroke.continueStroke(touch, 0, 60, hold);
-        stroke = hold ? next : null;
-        busy = dispatchGesture(new GestureDescription.Builder().addStroke(next).build(), new GestureResultCallback() {
+        if (busy || (!hold && stroke == null && !tapNow)) return;
+        GestureDescription.Builder gesture = new GestureDescription.Builder();
+        if (hold || stroke != null) {
+            GestureDescription.StrokeDescription next = stroke == null
+                    ? new GestureDescription.StrokeDescription(touch, 0, 60, hold)
+                    : stroke.continueStroke(touch, 0, 60, hold);
+            gesture.addStroke(next);
+            stroke = hold ? next : null;
+        }
+        if (tapNow) gesture.addStroke(new GestureDescription.StrokeDescription(tapBox, 0, 40)); // second finger
+        tapNow = false;
+        busy = dispatchGesture(gesture.build(), new GestureResultCallback() {
             @Override public void onCompleted(GestureDescription g) { busy = false; pump(); }
             @Override public void onCancelled(GestureDescription g) { busy = false; stroke = null; }
         }, null);

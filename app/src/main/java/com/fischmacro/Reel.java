@@ -33,6 +33,27 @@ final class Reel {
         return false;
     }
 
+    /** Black Fairy timing game: x of the marker on the knife, or -1 if the TAP box or marker isn't showing. */
+    static int tapMarker(IntBinaryOperator pixel, int w, int h) {
+        int cream = 0, outline = 0;
+        for (int x = (int) (w * .43f); x < w * .574f; x++) {
+            int c = pixel.applyAsInt(x, (int) (h * .2035f)), r = c >> 16 & 255, b = c & 255;
+            if (brightness(c, false) > 170 && r - b > 8 && r - b < 60) cream++;
+            if (dark(c, 60)) outline++;
+        }
+        if (cream < w * .02f || outline < w * .006f) return -1;
+        int run = 0;
+        for (int x = (int) (w * .375f); x < w * .625f; x++) {
+            int c = pixel.applyAsInt(x, (int) (h * .6525f)), r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+            if (g > 90 && g - r > 10 && g - b > 25) run++;
+            else {
+                if (run >= w * .002f && run < w * .008f) return x - run / 2 - 1;
+                run = 0;
+            }
+        }
+        return -1;
+    }
+
     private int[] other(IntBinaryOperator pixel, int rod, int left, int right, int y, float s) {
         int width = right - left, fish = -1, run = 0;
         for (int x = left + (rod == 3 ? Math.round(18 * s) : 0); x <= right && fish < 0; x++) {
