@@ -36,8 +36,8 @@ public class MacroService extends AccessibilityService {
     private int rod;
     private MediaProjection projection;
     private ImageReader reader;
-    private GestureDescription.StrokeDescription stroke;
-    private boolean running, hold, busy, tapNow;
+    private boolean running, hold, holding, tapNow;
+    private int press;
     private final Path tapBox = new Path();
     private int marker = -1;
     private long markerTime, tapped;
@@ -239,26 +239,33 @@ public class MacroService extends AccessibilityService {
         markerTime = now;
     }
 
-    // Keeps one finger down in short chained pieces for as long as "hold" is true.
+    // "Holding" is one long press. Android ends it as soon as we send any other gesture.
     private void pump() {
-        boolean press = hold && stroke == null && SystemClock.uptimeMillis() - pressed >= 100;
-        if (busy || (!press && stroke == null && !tapNow)) return;
-        GestureDescription.Builder gesture = new GestureDescription.Builder();
-        if (press || stroke != null) {
-            if (press) pressed = SystemClock.uptimeMillis();
-            GestureDescription.StrokeDescription next = stroke == null
-                    ? new GestureDescription.StrokeDescription(touch, 0, 60, hold)
-                    : stroke.continueStroke(touch, 0, 60, hold);
-            gesture.addStroke(next);
-            stroke = hold ? next : null;
+        long now = SystemClock.uptimeMillis();
+        if (tapNow) {
+            tapNow = holding = false;
+            pressed = now; // give the tap time to finish before pressing again
+            send(tapBox, 40);
+        } else if (hold && !holding && now - pressed >= 100) {
+            holding = true;
+            pressed = now;
+            send(touch, 59_000);
+        } else if (!hold && holding) {
+            holding = false;
+            pressed = now;
+            send(touch, 1); // this short touch replaces the long press, releasing it
         }
-        if (tapNow) gesture.addStroke(new GestureDescription.StrokeDescription(tapBox, 0, 40)); // second finger
-        tapNow = false;
-        busy = dispatchGesture(gesture.build(), new GestureResultCallback() {
-            @Override public void onCompleted(GestureDescription g) { busy = false; pump(); }
-            @Override public void onCancelled(GestureDescription g) { busy = false; stroke = null; }
+    }
+
+    private void send(Path path, int millis) {
+        int id = ++press;
+        GestureDescription gesture = new GestureDescription.Builder()
+                .addStroke(new GestureDescription.StrokeDescription(path, 0, millis)).build();
+        boolean accepted = dispatchGesture(gesture, new GestureResultCallback() {
+            @Override public void onCompleted(GestureDescription g) { if (id == press) holding = false; }
+            @Override public void onCancelled(GestureDescription g) { if (id == press) holding = false; }
         }, null);
-        if (!busy) stroke = null;
+        if (!accepted) holding = false;
     }
 
     @Override public void onDestroy() {
