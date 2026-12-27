@@ -24,6 +24,13 @@ class Recorder {
     private Bitmap bitmap;
     private long drawn;
     private int videoTrack = -1, soundTrack = -1;
+    private volatile int peak, bytes;
+    private volatile boolean silenced;
+
+    // For finding out why a recording has no sound.
+    String report() {
+        return "heard " + peak + ", read " + bytes / 1000 + "k, blocked " + (silenced ? "yes" : "no");
+    }
 
     @android.annotation.SuppressLint("MissingPermission")
     Recorder(Context context, MediaProjection projection, int screenWidth, int screenHeight, Runnable ended) throws Exception {
@@ -74,6 +81,10 @@ class Recorder {
                     if (in >= 0) {
                         int read = Math.max(0, audio.read(pcm, 0, pcm.length, AudioRecord.READ_NON_BLOCKING));
                         sound.getInputBuffer(in).put(pcm, 0, read);
+                        bytes += read;
+                        for (int i = 1; i < read; i += 2) peak = Math.max(peak, Math.abs(pcm[i])); // loudest sample, 0-128
+                        AudioRecordingConfiguration state = audio.getActiveRecordingConfiguration();
+                        if (state != null) silenced |= state.isClientSilenced();
                         // Same clock as the video frames, so sound and picture stay in step.
                         sound.queueInputBuffer(in, 0, read, System.nanoTime() / 1000, 0);
                     }

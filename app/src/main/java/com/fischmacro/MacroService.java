@@ -39,6 +39,7 @@ public class MacroService extends AccessibilityService {
     private View target;
     private Button start, rodButton, forceButton, recordButton;
     private Recorder recorder;
+    private boolean micType;
     private final Reel reel = new Reel();
     private int rod;
     private MediaProjection projection;
@@ -103,9 +104,10 @@ public class MacroService extends AccessibilityService {
             say("Press Start first, then Record");
         } else try {
             recorder = new Recorder(this, projection, reader.getWidth(), reader.getHeight(), () -> {
+                Recorder result = recorder;
                 recorder = null;
                 recordButton.setText("Record");
-                say("Recording saved in Movies/FischMacro");
+                say("Saved. " + result.report() + ", mic " + (micType ? "yes" : "no"));
             });
             recordButton.setText("Stop rec");
         } catch (Exception e) {
@@ -230,9 +232,11 @@ public class MacroService extends AccessibilityService {
     void foreground() {
         Notification note = new Notification.Builder(this, "capture").setContentTitle("Fisch Macro")
                 .setSmallIcon(android.R.drawable.ic_menu_view).build();
+        micType = false;
         int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == 0) try {
             startForeground(1, note, type | ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+            micType = true;
             return;
         } catch (Exception e) {
             android.util.Log.e("fisch", "no sound", e);
