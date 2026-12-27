@@ -29,7 +29,9 @@ public class MacroService extends AccessibilityService {
     private WindowManager windows;
     private SharedPreferences saved;
     private View target;
-    private Button start;
+    private Button start, rodButton;
+    private final Reel reel = new Reel();
+    private int rod;
     private MediaProjection projection;
     private ImageReader reader;
     private GestureDescription.StrokeDescription stroke;
@@ -61,6 +63,12 @@ public class MacroService extends AccessibilityService {
             if (running) run(false);
             else if (projection != null) run(true);
             else startActivity(new Intent(this, CaptureActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        });
+        rod = saved.getInt("rod", 0);
+        rodButton = button(menu, "Rod: " + Reel.RODS[rod], () -> {
+            rod = (rod + 1) % Reel.RODS.length;
+            rodButton.setText("Rod: " + Reel.RODS[rod]);
+            saved.edit().putInt("rod", rod).apply();
         });
         button(menu, "Off", this::disableSelf);
         add(menu, WindowManager.LayoutParams.WRAP_CONTENT, 0, 200);
@@ -148,10 +156,10 @@ public class MacroService extends AccessibilityService {
             Image.Plane plane = image.getPlanes()[0];
             ByteBuffer pixels = plane.getBuffer();
             int[] found = null;
-            found = Reel.find((x, y) -> {
+            found = reel.find((x, y) -> {
                     int i = y * plane.getRowStride() + x * plane.getPixelStride();
                     return (pixels.get(i) & 255) << 16 | (pixels.get(i + 1) & 255) << 8 | (pixels.get(i + 2) & 255);
-                }, left, right, row);
+                }, rod, left, right, row);
             long now = image.getTimestamp();
             if (found == null) {
                 if (now - lastTime > 250_000_000) hold = false; // ignore brief flickers
@@ -164,9 +172,9 @@ public class MacroService extends AccessibilityService {
                 float ahead = error + .15f * speed;
                 // The bar can't be centred on a fish this close to an edge, so rest it there.
                 // Elsewhere only switch once the fish is clearly off centre.
-                float at = (found[0] - left) / (float) width;
-                boolean want = at < .3f ? false : at > .7f ? true
-                        : Math.abs(ahead) > width * .1f ? ahead > 0 : hold;
+                float at = (found[0] - left) / (float) width, half = found[2] / 2f / width;
+                boolean want = at < half ? false : at > 1 - half ? true
+                        : Math.abs(ahead) > found[2] * .17f ? ahead > 0 : hold;
                 if (want != hold && now - switched > 150_000_000) { // no rapid switching
                     hold = want;
                     switched = now;

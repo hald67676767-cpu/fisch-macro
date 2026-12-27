@@ -2,11 +2,137 @@ package com.fischmacro;
 
 import java.util.function.IntBinaryOperator;
 
-/** Finds the fish and the Milk Rod bar. left/right/y describe the middle line of the purple strip. */
+/** Finds the fish and control bar. left/right/y describe the middle line of the reel track. */
 final class Reel {
-    static int[] find(IntBinaryOperator pixel, int left, int right, int y) {
+    static final String[] RODS = {"Milk", "Normal", "Astraeus", "Black Fairy", "Santa"};
+    // Bar width as a fraction of the track, measured from screenshots.
+    private static final float[] SIZES = {.57f, .52f, .74f, .57f, .50f};
+    private float learned = SIZES[1];
+
+    /** Returns {fish x, bar centre x, bar width}, or null if no reel is on screen. */
+    int[] find(IntBinaryOperator pixel, int rod, int left, int right, int y) {
+        int width = right - left;
+        float s = width / 1009f; // the offsets below were measured on a 1009px track
+        if (width < 100) return null;
+        if (rod == 0) return milk(pixel, left, right, y);
+        if ((rod == 2 || rod == 3) && !progressBar(pixel, rod, left, y, s)) return null;
+        return other(pixel, rod, left, right, y, s);
+    }
+
+    // Busy scenery can look like these two fish markers, so also require their progress bar.
+    private static boolean progressBar(IntBinaryOperator pixel, int rod, int left, int y, float s) {
+        for (int drop = -3; drop <= 3; drop++) {
+            int row = y + Math.round(((rod == 2 ? 60 : 83) + drop) * s), hits = 0;
+            for (int i = 0; i < 10; i++) {
+                int c = pixel.applyAsInt(left + Math.round((255 + i * 55) * s), row);
+                int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+                if (rod == 2 ? b > 150 && b - g > 30 : dark(c, 50) && Math.abs(r - g) < 6 && Math.abs(g - b) < 6) hits++;
+            }
+            if (hits >= 8) return true;
+        }
+        return false;
+    }
+
+    private int[] other(IntBinaryOperator pixel, int rod, int left, int right, int y, float s) {
+        int width = right - left, fish = -1, run = 0;
+        for (int x = left + (rod == 3 ? Math.round(18 * s) : 0); x <= right && fish < 0; x++) {
+            boolean match = isFish(pixel, rod, x, y, s);
+            if (match) run++;
+            else {
+                if (run >= (rod == 2 || rod == 3 ? 1 : 5) && run <= 22 * s) fish = x - run / 2 - 1;
+                run = 0;
+            }
+        }
+        if (fish < 0) return null;
+
+        if (rod == 1) { // a normal bar is often solid white, which also tells us its width
+            int start = -1, end = -1, best = 0, bestStart = 0;
+            for (int x = left; x <= right; x++) {
+                if (brightness(pixel.applyAsInt(x, y), false) <= 225) continue;
+                if (start < 0 || x - end > 45 * s) start = x;
+                end = x;
+                if (end - start > best) { best = end - start; bestStart = start; }
+            }
+            if (best > width * .3f && best < width * .85f) {
+                learned = best / (float) width;
+                return new int[] {fish, bestStart + best / 2, best};
+            }
+        }
+
+        // Otherwise find the two vertical edges that are one bar-width apart.
+        int[] edge = new int[width + 1];
+        int[] rows = {-15, -11, -6, 2, 9, 15};
+        for (int i = 0; i <= width; i++) {
+            if (Math.abs(left + i - fish) < 16 * s) continue;
+            int[] change = new int[rows.length];
+            for (int r = 0; r < rows.length; r++) {
+                int row = y + Math.round(rows[r] * s);
+                change[r] = Math.abs(brightness(pixel.applyAsInt(left + i + 3, row), true)
+                        - brightness(pixel.applyAsInt(left + i - 3, row), true));
+            }
+            java.util.Arrays.sort(change);
+            edge[i] = change[2];
+        }
+        float size = rod == 1 ? learned : SIZES[rod];
+        int best = 0, centre = 0, bar = 0;
+        for (int w = (int) (width * (size - .02f)); w <= width * (size + .02f); w += 3)
+            for (int i = 0; i + w <= width; i++) {
+                int score = near(edge, i) + near(edge, i + w);
+                if (score > best) { best = score; centre = left + i + w / 2; bar = w; }
+            }
+        return best < 45 ? null : new int[] {fish, centre, bar};
+    }
+
+    private static int near(int[] edge, int i) {
+        int max = 0;
+        for (int j = Math.max(0, i - 3); j <= Math.min(edge.length - 1, i + 3); j++) max = Math.max(max, edge[j]);
+        return max;
+    }
+
+    private static int brightness(int c, boolean average) {
+        int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+        return average ? (r + g + b) / 3 : Math.min(r, Math.min(g, b));
+    }
+
+    private static boolean isFish(IntBinaryOperator pixel, int rod, int x, int y, float s) {
+        int above = y - Math.round(36 * s), top = y - Math.round(26 * s), below = y + Math.round(31 * s);
+        if (rod == 2) { // Astraeus: dark line with a gold border
+            int side = Math.round(8 * s);
+            for (int row : new int[] {above, top})
+                if (dark(pixel.applyAsInt(x, row), 80) && gold(pixel.applyAsInt(x - side, row))
+                        && gold(pixel.applyAsInt(x + side, row))) return true;
+            return false;
+        }
+        if (rod == 3) { // Black Fairy: grey blade on a black background
+            int side = Math.round(12 * s);
+            for (int drop : new int[] {17, 24, 31}) { // the blade must show at all three heights
+                int row = y + Math.round(drop * s), c = brightness(pixel.applyAsInt(x, row), true);
+                if (c - brightness(pixel.applyAsInt(x - side, row), true) < 38
+                        || c - brightness(pixel.applyAsInt(x + side, row), true) < 38) return false;
+            }
+            return true;
+        }
+        // Normal and Santa: a solid slate-blue line sticking out above and below the track.
+        return slate(pixel.applyAsInt(x, below))
+                && (slate(pixel.applyAsInt(x, above)) || slate(pixel.applyAsInt(x, top)));
+    }
+
+    private static boolean dark(int c, int limit) {
+        return (c >> 16 & 255) < limit && (c >> 8 & 255) < limit && (c & 255) < limit;
+    }
+
+    private static boolean gold(int c) {
+        return (c >> 16 & 255) > 100 && (c >> 16 & 255) - (c & 255) > 12;
+    }
+
+    private static boolean slate(int c) {
+        return Math.abs((c >> 16 & 255) - 0x43) < 10 && Math.abs((c >> 8 & 255) - 0x4a) < 10
+                && Math.abs((c & 255) - 0x5a) < 10;
+    }
+
+    private int[] milk(IntBinaryOperator pixel, int left, int right, int y) {
         int width = right - left, bar = (int) (width * .57f), fishY = y - (int) (width * .064f);
-        if (width < 100 || fishY < width / 80) return null;
+        if (fishY < width / 80) return null;
         int[] purple = new int[width + 1], fish = new int[width];
         int found = 0;
         for (int i = 0; i < width; i++) {
@@ -27,6 +153,6 @@ final class Reel {
             if (score < best - 3) { best = score; first = i; }
             if (score <= best + 3) last = i;
         }
-        return new int[] {fish[found / 2], left + (first + last + bar) / 2};
+        return new int[] {fish[found / 2], left + (first + last + bar) / 2, bar};
     }
 }
