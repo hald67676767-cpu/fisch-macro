@@ -54,6 +54,21 @@ final class Reel {
         return -1;
     }
 
+    /** How full Black Fairy's green progress bar is, from 0 to 1. */
+    static float progress(IntBinaryOperator pixel, int left, int right, int y) {
+        float s = (right - left) / 1009f;
+        int from = left + Math.round(232 * s), to = left + Math.round(779 * s), best = 0;
+        for (int dy = -5; dy <= 5; dy++) { // the green line is thin, so try a few rows
+            int green = 0, row = y + Math.round((75 + dy) * s);
+            for (int x = from; x < to; x++) {
+                int c = pixel.applyAsInt(x, row), r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+                if (g - r > 15 && g - b > 10) green++;
+            }
+            best = Math.max(best, green);
+        }
+        return best / (float) (to - from);
+    }
+
     private int[] other(IntBinaryOperator pixel, int rod, int left, int right, int y, float s) {
         int width = right - left, fish = -1, run = 0;
         for (int x = left + (rod == 3 ? Math.round(18 * s) : 0); x <= right && fish < 0; x++) {

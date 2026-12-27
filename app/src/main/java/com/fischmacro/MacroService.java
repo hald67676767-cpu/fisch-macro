@@ -36,7 +36,8 @@ public class MacroService extends AccessibilityService {
     private int rod;
     private MediaProjection projection;
     private ImageReader reader;
-    private boolean running, hold, holding, tapNow;
+    private boolean running, hold, holding, tapNow, force;
+    private long forceUntil, nextForce;
     private int press;
     private final Path tapBox = new Path();
     private int marker = -1;
@@ -72,6 +73,13 @@ public class MacroService extends AccessibilityService {
         });
         rod = saved.getInt("rod", 0);
         rodButton = button(menu, "Rod: " + Reel.RODS[rod], () -> showRods(menu));
+        force = saved.getBoolean("force", false);
+        Button forceButton = button(menu, force ? "Force: On" : "Force: Off", () -> {});
+        forceButton.setOnClickListener(v -> { // Black Fairy only
+            force = !force;
+            forceButton.setText(force ? "Force: On" : "Force: Off");
+            saved.edit().putBoolean("force", force).apply();
+        });
         button(menu, "Off", this::disableSelf);
         add(menu, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, 0, 200);
         drag(handle, menu);
@@ -200,6 +208,7 @@ public class MacroService extends AccessibilityService {
             long now = image.getTimestamp();
             if (found == null) {
                 if (now - lastTime > 250_000_000) hold = false; // ignore brief flickers
+                if (now - lastTime > 1_000_000_000) forceUntil = nextForce = 0; // next fish
             } else {
                 // Holding moves the bar right. Aim slightly ahead so it doesn't overshoot.
                 int width = right - left;
@@ -212,6 +221,8 @@ public class MacroService extends AccessibilityService {
                 float at = (found[0] - left) / (float) width, half = found[2] / 2f / width;
                 boolean want = at < half ? false : at > 1 - half ? true
                         : Math.abs(ahead) > width * .01f ? ahead > 0 : hold;
+                if (rod == 3 && force && forcing(now, Reel.progress(pixel, left, right, row)))
+                    want = at < .45f || (at <= .55f && hold); // move the bar away from the fish
                 if (want != hold && now - switched > 100_000_000) { // 0.1 s cooldown
                     hold = want;
                     switched = now;
@@ -221,6 +232,16 @@ public class MacroService extends AccessibilityService {
             }
             pump();
         }
+    }
+
+    // Force Soul Judgement: stay off the fish until TAP appears, only while progress is safe.
+    private boolean forcing(long now, float progress) {
+        if (forceUntil == 0 && now >= nextForce && progress > .5f) forceUntil = now + 6_000_000_000L;
+        if (forceUntil == 0) return false;
+        if (marker < 0 && now < forceUntil && progress > .3f) return true;
+        forceUntil = 0; // TAP showed up, it took too long, or progress got low
+        nextForce = now + 8_000_000_000L;
+        return false;
     }
 
     // Black Fairy: tap the TAP box as the marker reaches the middle of the knife.
