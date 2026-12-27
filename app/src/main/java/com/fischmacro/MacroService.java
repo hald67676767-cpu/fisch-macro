@@ -106,8 +106,8 @@ public class MacroService extends AccessibilityService {
             recorder = new Recorder(this, projection, reader.getWidth(), reader.getHeight(), () -> {
                 Recorder result = recorder;
                 recorder = null;
-                recordButton.setText("Record");
-                say("Saved. " + result.report() + ", mic " + (micType ? "yes" : "no"));
+                // Stays on the button: Android can hide pop-up messages.
+                recordButton.setText("Record\n" + result.report() + ", mic " + (micType ? "yes" : "no"));
             });
             recordButton.setText("Stop rec");
         } catch (Exception e) {
