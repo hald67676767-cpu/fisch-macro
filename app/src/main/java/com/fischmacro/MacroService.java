@@ -206,7 +206,7 @@ public class MacroService extends AccessibilityService {
                 float error = found[0] - found[1];
                 float seconds = Math.max((now - lastTime) / 1e9f, .001f);
                 speed = seconds > .2f ? 0 : (speed + (error - lastError) / seconds) / 2;
-                float ahead = error + .3f * speed;
+                float ahead = error + .5f * speed;
                 // The bar can't be centred on a fish this close to an edge, so rest it there.
                 // Elsewhere keep the fish in the middle of the bar.
                 float at = (found[0] - left) / (float) width, half = found[2] / 2f / width;
