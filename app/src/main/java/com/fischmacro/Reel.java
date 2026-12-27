@@ -212,7 +212,7 @@ final class Reel {
 
     private static boolean bluish(int c) {
         int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
-        return Math.abs(r - 65) < 22 && Math.abs(g - 72) < 22 && Math.abs(b - 90) < 28 && b - r >= 5;
+        return r > 55 && r < 100 && g > 55 && g < 100 && b < 115 && b - r >= -8 && b - g >= -5;
     }
 
     private static boolean slate(int c) {
