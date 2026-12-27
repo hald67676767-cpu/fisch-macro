@@ -6,7 +6,7 @@ import java.util.stream.IntStream;
 
 /** Finds the fish and control bar. left/right/y describe the middle line of the reel track. */
 final class Reel {
-    static final String[] RODS = {"Milk", "Normal", "Astraeus", "Black Fairy", "Santa"};
+    static final String[] RODS = {"Milk", "Normal", "Astraeus", "Black Fairy", "Santa", "Lemonade"};
     // Bar width as a fraction of the track, measured from screenshots.
     private static final float[] SIZES = {.57f, .52f, .74f, .57f, .50f};
     private float learned = SIZES[1];
@@ -109,11 +109,23 @@ final class Reel {
             boolean match = isFish(pixel, rod, x, y, s);
             if (match) run++;
             else {
-                if (run >= (rod == 2 || rod == 3 ? 1 : 5) && run <= 22 * s) fish = x - run / 2 - 1;
+                if (run >= (rod == 2 || rod == 3 || rod == 5 ? 2 : 5) && run <= 22 * s) fish = x - run / 2 - 1;
                 run = 0;
             }
         }
         if (fish < 0) return null;
+
+        if (rod == 5) { // Lemonade: a yellow bar whose length we read directly
+            int start = -1, end = -1, best = 0, bestStart = 0;
+            for (int x = left; x <= right; x++) {
+                int c = pixel.applyAsInt(x, y), r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+                if (r <= 225 || g <= 175 || r - b <= 60) continue;
+                if (start < 0 || x - end > 70 * s) start = x; // bridge the arrow and fish line
+                end = x;
+                if (end - start > best) { best = end - start; bestStart = start; }
+            }
+            return best < width * .25f || best > width * .9f ? null : new int[] {fish, bestStart + best / 2, best};
+        }
 
         if (rod == 1) { // a normal bar is often solid white, which also tells us its width
             int start = -1, end = -1, best = 0, bestStart = 0;
@@ -166,6 +178,9 @@ final class Reel {
 
     private static boolean isFish(IntBinaryOperator pixel, int rod, int x, int y, float s) {
         int above = y - Math.round(36 * s), top = y - Math.round(26 * s), below = y + Math.round(31 * s);
+        if (rod == 5) { // Lemonade: slate line, with looser colours
+            return bluish(pixel.applyAsInt(x, y - Math.round(24 * s))) && bluish(pixel.applyAsInt(x, y + Math.round(16 * s)));
+        }
         if (rod == 2) { // Astraeus: dark line with a gold border
             int side = Math.round(8 * s);
             for (int row : new int[] {above, top})
@@ -193,6 +208,11 @@ final class Reel {
 
     private static boolean gold(int c) {
         return (c >> 16 & 255) > 100 && (c >> 16 & 255) - (c & 255) > 12;
+    }
+
+    private static boolean bluish(int c) {
+        int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+        return Math.abs(r - 65) < 22 && Math.abs(g - 72) < 22 && Math.abs(b - 90) < 28 && b - r >= 5;
     }
 
     private static boolean slate(int c) {
