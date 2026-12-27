@@ -28,7 +28,7 @@ public class MacroService extends AccessibilityService {
     private final Path touch = new Path();
     private WindowManager windows;
     private SharedPreferences saved;
-    private View target, leftDot, rightDot;
+    private View target;
     private Button start;
     private MediaProjection projection;
     private ImageReader reader;
@@ -36,15 +36,20 @@ public class MacroService extends AccessibilityService {
     private boolean running, hold, busy;
     private int left, right, row;
     private float lastError, speed;
-    private long lastTime;
+    private long lastTime, switched;
 
     @Override protected void onServiceConnected() {
         instance = this;
         windows = getSystemService(WindowManager.class);
         saved = getSharedPreferences("positions", MODE_PRIVATE);
-        target = dot("touch", 100, 0x55FF0000, 300, 600);
-        leftDot = dot("left", 50, 0xAA00FF00, 500, 900);
-        rightDot = dot("right", 50, 0xAAFFFF00, 1200, 900);
+        GradientDrawable ring = new GradientDrawable();
+        ring.setShape(GradientDrawable.OVAL);
+        ring.setColor(0x55FF0000);
+        ring.setStroke(3, 0xFFFF0000);
+        target = new View(this);
+        target.setBackground(ring);
+        add(target, 100, saved.getInt("x", 300), saved.getInt("y", 600));
+        drag(target, target);
 
         LinearLayout menu = new LinearLayout(this);
         menu.setBackgroundColor(0xCC000000);
@@ -60,19 +65,6 @@ public class MacroService extends AccessibilityService {
         button(menu, "Off", this::disableSelf);
         add(menu, WindowManager.LayoutParams.WRAP_CONTENT, 0, 200);
         drag(handle, menu);
-    }
-
-    private View dot(String name, int size, int color, int x, int y) {
-        GradientDrawable ring = new GradientDrawable();
-        ring.setShape(GradientDrawable.OVAL);
-        ring.setColor(color);
-        ring.setStroke(3, 0xFFFFFFFF);
-        View view = new View(this);
-        view.setBackground(ring);
-        view.setTag(name);
-        add(view, size, saved.getInt(name + "x", x), saved.getInt(name + "y", y));
-        drag(view, view);
-        return view;
     }
 
     private Button button(LinearLayout menu, String label, Runnable action) {
@@ -101,8 +93,7 @@ public class MacroService extends AccessibilityService {
                 p.x += Math.round(e.getRawX() - last[0]);
                 p.y += Math.round(e.getRawY() - last[1]);
                 windows.updateViewLayout(window, p);
-                if (window.getTag() != null)
-                    saved.edit().putInt(window.getTag() + "x", p.x).putInt(window.getTag() + "y", p.y).apply();
+                if (window == target) saved.edit().putInt("x", p.x).putInt("y", p.y).apply();
             }
             last[0] = e.getRawX();
             last[1] = e.getRawY();
@@ -110,27 +101,21 @@ public class MacroService extends AccessibilityService {
         });
     }
 
-    private int[] centre(View view) {
-        int[] at = new int[2];
-        view.getLocationOnScreen(at);
-        at[0] += view.getWidth() / 2;
-        at[1] += view.getHeight() / 2;
-        return at;
-    }
-
     private void run(boolean on) {
         if (on) {
-            int[] a = centre(leftDot), b = centre(rightDot), t = centre(target);
-            left = a[0];
-            right = b[0];
-            row = (a[1] + b[1]) / 2;
+            // Where Fisch draws the reel bar, as fractions of the screen.
+            left = Math.round(reader.getWidth() * .2983f);
+            right = Math.round(reader.getWidth() * .7013f);
+            row = Math.round(reader.getHeight() * .856f);
+            int[] at = new int[2];
+            target.getLocationOnScreen(at);
             touch.reset();
-            touch.moveTo(t[0], t[1]);
+            touch.moveTo(at[0] + target.getWidth() / 2f, at[1] + target.getHeight() / 2f);
         }
         running = on;
         hold = false;
         start.setText(on ? "Stop" : "Start");
-        for (View view : new View[] {target, leftDot, rightDot}) view.setVisibility(on ? View.INVISIBLE : View.VISIBLE);
+        target.setVisibility(on ? View.INVISIBLE : View.VISIBLE);
         pump();
     }
 
@@ -163,8 +148,7 @@ public class MacroService extends AccessibilityService {
             Image.Plane plane = image.getPlanes()[0];
             ByteBuffer pixels = plane.getBuffer();
             int[] found = null;
-            if (left >= 0 && right <= image.getWidth() && row < image.getHeight())
-                found = Reel.find((x, y) -> {
+            found = Reel.find((x, y) -> {
                     int i = y * plane.getRowStride() + x * plane.getPixelStride();
                     return (pixels.get(i) & 255) << 16 | (pixels.get(i + 1) & 255) << 8 | (pixels.get(i + 2) & 255);
                 }, left, right, row);
@@ -178,11 +162,15 @@ public class MacroService extends AccessibilityService {
                 float seconds = Math.max((now - lastTime) / 1e9f, .001f);
                 speed = seconds > .2f ? 0 : (speed + (error - lastError) / seconds) / 2;
                 float ahead = error + .15f * speed;
-                // Near an edge: rest the bar against that wall. Elsewhere: only switch
-                // once the fish is clearly off centre, so it holds instead of spamming.
-                if (found[0] < left + width * .2f) hold = false;
-                else if (found[0] > right - width * .2f) hold = true;
-                else if (Math.abs(ahead) > width * .1f) hold = ahead > 0;
+                // The bar can't be centred on a fish this close to an edge, so rest it there.
+                // Elsewhere only switch once the fish is clearly off centre.
+                float at = (found[0] - left) / (float) width;
+                boolean want = at < .3f ? false : at > .7f ? true
+                        : Math.abs(ahead) > width * .1f ? ahead > 0 : hold;
+                if (want != hold && now - switched > 150_000_000) { // no rapid switching
+                    hold = want;
+                    switched = now;
+                }
                 lastError = error;
                 lastTime = now;
             }
@@ -194,8 +182,8 @@ public class MacroService extends AccessibilityService {
     private void pump() {
         if (busy || (!hold && stroke == null)) return;
         GestureDescription.StrokeDescription next = stroke == null
-                ? new GestureDescription.StrokeDescription(touch, 0, 30, hold)
-                : stroke.continueStroke(touch, 0, 30, hold);
+                ? new GestureDescription.StrokeDescription(touch, 0, 60, hold)
+                : stroke.continueStroke(touch, 0, 60, hold);
         stroke = hold ? next : null;
         busy = dispatchGesture(new GestureDescription.Builder().addStroke(next).build(), new GestureResultCallback() {
             @Override public void onCompleted(GestureDescription g) { busy = false; pump(); }
