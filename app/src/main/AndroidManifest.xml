@@ -2,6 +2,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <application android:label="Fisch Macro">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
@@ -12,7 +13,7 @@
         <activity android:name=".CaptureActivity" android:taskAffinity="" android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-        <service android:name=".MacroService" android:exported="false" android:foregroundServiceType="mediaProjection"
+        <service android:name=".MacroService" android:exported="false" android:foregroundServiceType="mediaProjection|microphone"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/service" />

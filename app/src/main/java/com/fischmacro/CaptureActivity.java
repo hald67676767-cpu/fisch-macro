@@ -17,6 +17,8 @@ public class CaptureActivity extends Activity {
     }
 
     @Override public void onRequestPermissionsResult(int request, String[] names, int[] results) {
+        // Allowed after capture began: add the microphone type while this screen is still up.
+        if (MacroService.instance != null && MacroService.instance.capturing()) MacroService.instance.foreground();
         finish(); // press Record again once allowed
     }
 

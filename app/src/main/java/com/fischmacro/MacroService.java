@@ -206,8 +206,7 @@ public class MacroService extends AccessibilityService {
     void capture(int result, Intent data) {
         getSystemService(NotificationManager.class).createNotificationChannel(
                 new NotificationChannel("capture", "Screen capture", NotificationManager.IMPORTANCE_LOW));
-        startForeground(1, new Notification.Builder(this, "capture").setContentTitle("Fisch Macro")
-                .setSmallIcon(android.R.drawable.ic_menu_view).build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+        foreground();
         projection = getSystemService(MediaProjectionManager.class).getMediaProjection(result, data);
         projection.registerCallback(new MediaProjection.Callback() {
             @Override public void onStop() {
@@ -225,6 +224,24 @@ public class MacroService extends AccessibilityService {
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.getSurface(), null, null);
         // Wait for the permission screen to close before reading.
         main.postDelayed(() -> run(true), 1000);
+    }
+
+    // Without the microphone type Android records silence while another app is on screen.
+    void foreground() {
+        Notification note = new Notification.Builder(this, "capture").setContentTitle("Fisch Macro")
+                .setSmallIcon(android.R.drawable.ic_menu_view).build();
+        int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == 0) try {
+            startForeground(1, note, type | ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+            return;
+        } catch (Exception e) {
+            android.util.Log.e("fisch", "no sound", e);
+        }
+        startForeground(1, note, type);
+    }
+
+    boolean capturing() {
+        return projection != null;
     }
 
     private void frame(ImageReader source) {
