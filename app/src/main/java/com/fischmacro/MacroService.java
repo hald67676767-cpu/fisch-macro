@@ -39,7 +39,6 @@ public class MacroService extends AccessibilityService {
     private View target;
     private Button start, rodButton, forceButton, recordButton;
     private Recorder recorder;
-    private boolean micType;
     private final Reel reel = new Reel();
     private int rod;
     private MediaProjection projection;
@@ -98,25 +97,18 @@ public class MacroService extends AccessibilityService {
     private void record() {
         if (recorder != null) {
             recorder.stop();
-        } else if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != 0) { // needed for game sound
-            startActivity(new Intent(this, CaptureActivity.class).putExtra("sound", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } else if (projection == null) {
-            say("Press Start first, then Record");
+            recordButton.setText("Start first");
         } else try {
             recorder = new Recorder(this, projection, reader.getWidth(), reader.getHeight(), () -> {
-                Recorder result = recorder;
                 recorder = null;
-                // Stays on the button: Android can hide pop-up messages.
-                recordButton.setText("Record\n" + result.report() + ", mic " + (micType ? "yes" : "no"));
+                recordButton.setText("Record");
             });
             recordButton.setText("Stop rec");
         } catch (Exception e) {
-            say("Can't record: " + e.getMessage());
+            recordButton.setText("Can't record");
+            android.util.Log.e("fisch", "record", e);
         }
-    }
-
-    private void say(String text) {
-        Toast.makeText(this, text, Toast.LENGTH_LONG).show();
     }
 
     private Button button(LinearLayout menu, String label, Runnable action) {
@@ -208,7 +200,8 @@ public class MacroService extends AccessibilityService {
     void capture(int result, Intent data) {
         getSystemService(NotificationManager.class).createNotificationChannel(
                 new NotificationChannel("capture", "Screen capture", NotificationManager.IMPORTANCE_LOW));
-        foreground();
+        startForeground(1, new Notification.Builder(this, "capture").setContentTitle("Fisch Macro")
+                .setSmallIcon(android.R.drawable.ic_menu_view).build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
         projection = getSystemService(MediaProjectionManager.class).getMediaProjection(result, data);
         projection.registerCallback(new MediaProjection.Callback() {
             @Override public void onStop() {
@@ -226,26 +219,6 @@ public class MacroService extends AccessibilityService {
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.getSurface(), null, null);
         // Wait for the permission screen to close before reading.
         main.postDelayed(() -> run(true), 1000);
-    }
-
-    // Without the microphone type Android records silence while another app is on screen.
-    void foreground() {
-        Notification note = new Notification.Builder(this, "capture").setContentTitle("Fisch Macro")
-                .setSmallIcon(android.R.drawable.ic_menu_view).build();
-        micType = false;
-        int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
-        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == 0) try {
-            startForeground(1, note, type | ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
-            micType = true;
-            return;
-        } catch (Exception e) {
-            android.util.Log.e("fisch", "no sound", e);
-        }
-        startForeground(1, note, type);
-    }
-
-    boolean capturing() {
-        return projection != null;
     }
 
     private void frame(ImageReader source) {
@@ -273,7 +246,7 @@ public class MacroService extends AccessibilityService {
                 float error = found[0] - found[1];
                 float seconds = Math.max((now - lastTime) / 1e9f, .001f);
                 speed = seconds > .2f ? 0 : (speed + (error - lastError) / seconds) / 2;
-                float ahead = error + .5f * speed;
+                float ahead = error + (found[2] < width * .35f ? .7f : .5f) * speed; // small bars need to react sooner
                 // The bar can't be centred on a fish this close to an edge, so rest it there.
                 // Elsewhere keep the fish in the middle of the bar.
                 float at = (found[0] - left) / (float) width, half = found[2] / 2f / width;

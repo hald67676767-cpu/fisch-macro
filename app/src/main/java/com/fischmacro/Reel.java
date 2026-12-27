@@ -135,7 +135,7 @@ final class Reel {
                 end = x;
                 if (end - start > best) { best = end - start; bestStart = start; }
             }
-            if (best > width * .3f && best < width * .85f) {
+            if (best > width * .15f && best < width * .85f) {
                 learned = best / (float) width;
                 return new int[] {fish, bestStart + best / 2, best};
             }

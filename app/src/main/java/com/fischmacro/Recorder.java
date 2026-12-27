@@ -11,10 +11,9 @@ import android.provider.MediaStore;
 import android.view.Surface;
 import java.nio.ByteBuffer;
 
-/** Saves the macro's own screen capture, plus game sound, to Movies/FischMacro. */
+/** Saves the macro's own screen capture (picture only) to Movies/FischMacro. */
 class Recorder {
-    private final MediaCodec video, sound;
-    private final AudioRecord audio;
+    private final MediaCodec video;
     private final MediaMuxer muxer;
     private final Surface surface;
     private final Thread thread;
@@ -23,16 +22,6 @@ class Recorder {
     private ByteBuffer copy;
     private Bitmap bitmap;
     private long drawn;
-    private int videoTrack = -1, soundTrack = -1;
-    private volatile int peak, bytes;
-    private volatile boolean silenced;
-
-    // For finding out why a recording has no sound.
-    String report() {
-        return "heard " + peak + ", read " + bytes / 1000 + "k, blocked " + (silenced ? "yes" : "no");
-    }
-
-    @android.annotation.SuppressLint("MissingPermission")
     Recorder(Context context, MediaProjection projection, int screenWidth, int screenHeight, Runnable ended) throws Exception {
         // 720p: the short side is 720, and encoders like multiples of 16.
         float scale = Math.min(1, 720f / Math.min(screenWidth, screenHeight));
@@ -46,21 +35,6 @@ class Recorder {
         video = MediaCodec.createEncoderByType("video/avc");
         video.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
         surface = video.createInputSurface();
-        format = MediaFormat.createAudioFormat("audio/mp4a-latm", 44100, 2);
-        format.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC);
-        format.setInteger(MediaFormat.KEY_BIT_RATE, 128_000);
-        format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384);
-        sound = MediaCodec.createEncoderByType("audio/mp4a-latm");
-        sound.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-        audio = new AudioRecord.Builder()
-                .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(44100).setChannelMask(AudioFormat.CHANNEL_IN_STEREO).build())
-                .setBufferSizeInBytes(65536)
-                .setAudioPlaybackCaptureConfig(new AudioPlaybackCaptureConfiguration.Builder(projection)
-                        .addMatchingUsage(AudioAttributes.USAGE_GAME)
-                        .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-                        .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN).build())
-                .build();
         ContentValues values = new ContentValues();
         values.put(MediaStore.Video.Media.DISPLAY_NAME, "fisch-" + System.currentTimeMillis() + ".mp4");
         values.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4");
@@ -70,27 +44,20 @@ class Recorder {
         ParcelFileDescriptor out = context.getContentResolver().openFileDescriptor(file, "rw");
         muxer = new MediaMuxer(out.getFileDescriptor(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
         video.start();
-        sound.start();
-        audio.startRecording();
         thread = new Thread(() -> {
             try {
-                byte[] pcm = new byte[8192];
                 MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+                int track = -1;
                 while (on) {
-                    int in = sound.dequeueInputBuffer(5_000);
-                    if (in >= 0) {
-                        int read = Math.max(0, audio.read(pcm, 0, pcm.length, AudioRecord.READ_NON_BLOCKING));
-                        sound.getInputBuffer(in).put(pcm, 0, read);
-                        bytes += read;
-                        for (int i = 1; i < read; i += 2) peak = Math.max(peak, Math.abs(pcm[i])); // loudest sample, 0-128
-                        AudioRecordingConfiguration state = audio.getActiveRecordingConfiguration();
-                        if (state != null) silenced |= state.isClientSilenced();
-                        // Same clock as the video frames, so sound and picture stay in step.
-                        sound.queueInputBuffer(in, 0, read, System.nanoTime() / 1000, 0);
+                    int i = video.dequeueOutputBuffer(info, 10_000);
+                    if (i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        track = muxer.addTrack(video.getOutputFormat());
+                        muxer.start();
+                    } else if (i >= 0) {
+                        if (track >= 0 && info.size > 0 && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0)
+                            muxer.writeSampleData(track, video.getOutputBuffer(i), info);
+                        video.releaseOutputBuffer(i, false);
                     }
-                    drain(sound, info, false);
-                    if (soundTrack >= 0) drain(video, info, true);
-                    Thread.sleep(5);
                 }
             } catch (Exception e) { // for example, storage full
                 android.util.Log.e("fisch", "recording", e);
@@ -104,30 +71,12 @@ class Recorder {
                 context.getContentResolver().delete(file, null, null);
             }
             muxer.release();
-            audio.release();
-            sound.release();
             video.release();
             surface.release();
             try { out.close(); } catch (Exception ignored) {}
             context.getMainExecutor().execute(ended);
         });
         thread.start();
-    }
-
-    private void drain(MediaCodec codec, MediaCodec.BufferInfo info, boolean isVideo) {
-        for (int i; (i = codec.dequeueOutputBuffer(info, 0)) != MediaCodec.INFO_TRY_AGAIN_LATER; ) {
-            if (i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                int track = muxer.addTrack(codec.getOutputFormat());
-                if (isVideo) videoTrack = track;
-                else soundTrack = track;
-                if (videoTrack >= 0 && soundTrack >= 0) muxer.start();
-            } else if (i >= 0) {
-                if (videoTrack >= 0 && soundTrack >= 0 && info.size > 0
-                        && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0)
-                    muxer.writeSampleData(isVideo ? videoTrack : soundTrack, codec.getOutputBuffer(i), info);
-                codec.releaseOutputBuffer(i, false);
-            }
-        }
     }
 
     // Main thread only, like stop(), so nothing is drawn after stopping.
