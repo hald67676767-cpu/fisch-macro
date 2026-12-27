@@ -206,13 +206,13 @@ public class MacroService extends AccessibilityService {
                 float error = found[0] - found[1];
                 float seconds = Math.max((now - lastTime) / 1e9f, .001f);
                 speed = seconds > .2f ? 0 : (speed + (error - lastError) / seconds) / 2;
-                float ahead = error + .15f * speed;
+                float ahead = error + .3f * speed;
                 // The bar can't be centred on a fish this close to an edge, so rest it there.
-                // Elsewhere only switch once the fish is clearly off centre.
+                // Elsewhere keep the fish in the middle of the bar.
                 float at = (found[0] - left) / (float) width, half = found[2] / 2f / width;
                 boolean want = at < half ? false : at > 1 - half ? true
-                        : Math.abs(ahead) > found[2] * .17f ? ahead > 0 : hold;
-                if (want != hold && now - switched > 300_000_000) { // 0.3 s cooldown
+                        : Math.abs(ahead) > width * .01f ? ahead > 0 : hold;
+                if (want != hold && now - switched > 100_000_000) { // 0.1 s cooldown
                     hold = want;
                     switched = now;
                 }
@@ -241,7 +241,7 @@ public class MacroService extends AccessibilityService {
 
     // Keeps one finger down in short chained pieces for as long as "hold" is true.
     private void pump() {
-        boolean press = hold && stroke == null && SystemClock.uptimeMillis() - pressed >= 300;
+        boolean press = hold && stroke == null && SystemClock.uptimeMillis() - pressed >= 100;
         if (busy || (!press && stroke == null && !tapNow)) return;
         GestureDescription.Builder gesture = new GestureDescription.Builder();
         if (press || stroke != null) {
