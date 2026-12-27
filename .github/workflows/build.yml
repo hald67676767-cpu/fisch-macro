@@ -1,5 +1,6 @@
 name: Build APK
 on: [push, workflow_dispatch]
+permissions: { contents: write }
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -14,3 +15,8 @@ jobs:
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with: { name: fisch-macro, path: app/build/outputs/apk/debug/app-debug.apk }
+      - name: Publish a download anyone can use
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk fisch-macro.apk
+          gh release create "build-${{ github.run_number }}" fisch-macro.apk --title "Fisch Macro (build ${{ github.run_number }})" --notes "Needs Android 14 or newer."
