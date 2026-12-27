@@ -5,7 +5,7 @@ import java.util.function.IntBinaryOperator;
 /** Finds the fish and the Milk Rod bar. left/right/y describe the middle line of the purple strip. */
 final class Reel {
     static int[] find(IntBinaryOperator pixel, int left, int right, int y) {
-        int width = right - left, bar = (int) (width * .57f), fishY = y - (int) (width * .068f);
+        int width = right - left, bar = (int) (width * .57f), fishY = y - (int) (width * .060f);
         if (width < 100 || fishY < 0) return null;
         int[] purple = new int[width + 1], fish = new int[width];
         int found = 0;
