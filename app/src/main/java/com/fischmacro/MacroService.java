@@ -33,6 +33,7 @@ public class MacroService extends AccessibilityService {
     private final ExecutorService scanner = Executors.newSingleThreadExecutor();
     private byte[] copy = new byte[0];
     private boolean scanning;
+    private int scans;
     private WindowManager windows;
     private SharedPreferences saved;
     private View target;
@@ -256,13 +257,19 @@ public class MacroService extends AccessibilityService {
         pixels.get(copy);
         int rowBytes = plane.getRowStride(), pixelBytes = plane.getPixelStride();
         int width = image.getWidth(), height = image.getHeight();
+        // SHAKE's size differs between devices: try sizes until one is found, then remember it.
+        float known = saved.getFloat("shake", 0);
+        float size = known > 0 ? known : ++scans % 2 == 0 ? .0598f : .035f + scans / 2 % 40 * .0014f;
         scanning = true;
         scanner.execute(() -> {
             int[] shake = Reel.shake((x, y) -> {
                 int i = y * rowBytes + x * pixelBytes;
                 return (copy[i] & 255) << 16 | (copy[i + 1] & 255) << 8 | (copy[i + 2] & 255);
-            }, width, height);
-            main.post(() -> scanned(shake, now));
+            }, width, height, size);
+            main.post(() -> {
+                if (shake != null) saved.edit().putFloat("shake", size).apply();
+                scanned(shake, now);
+            });
         });
     }
 

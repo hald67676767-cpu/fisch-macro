@@ -35,9 +35,9 @@ final class Reel {
         return false;
     }
 
-    /** Finds the SHAKE button by the shape of its thin ring, whatever is behind it. Returns {x, y} or null. */
-    static int[] shake(IntBinaryOperator pixel, int w, int h) {
-        float radius = h * .0598f;
+    /** Finds the SHAKE button by the shape of its thin ring, whatever is behind it. size is the ring radius as a fraction of screen height. */
+    static int[] shake(IntBinaryOperator pixel, int w, int h, float size) {
+        float radius = h * size;
         int[] dx = new int[48 * 5], dy = new int[48 * 5];
         for (int k = 0; k < 48; k++) // five points across the ring at each angle: outside, ring x3, inside
             for (int j = 0; j < 5; j++) {
@@ -47,7 +47,7 @@ final class Reel {
             }
         // Search rows on all CPU cores at once.
         return IntStream.iterate((int) (h * .1f), y -> y < h * .8f, y -> y + 3).boxed().parallel().map(y -> {
-            for (int x = (int) (w * .1f); x < w * .9f; x += 3)
+            for (int x = (int) (w * .1f); x < w * (y > h * .55f ? .78f : .9f); x += 3) // skip the cast button
                 if (onRing(pixel, x, y, dx, dy, 6, 6) >= 6 && onRing(pixel, x, y, dx, dy, 1, 36) >= 36)
                     return new int[] {x, y};
             return null;
@@ -109,7 +109,7 @@ final class Reel {
             boolean match = isFish(pixel, rod, x, y, s);
             if (match) run++;
             else {
-                if (run >= (rod == 2 || rod == 3 || rod == 5 ? 2 : 5) && run <= 22 * s) fish = x - run / 2 - 1;
+                if (run >= Math.max(1, (rod == 2 || rod == 3 || rod == 5 ? 2 : 5) * s - 1) && run <= 22 * s + 1) fish = x - run / 2 - 1;
                 run = 0;
             }
         }
@@ -143,31 +143,32 @@ final class Reel {
 
         // Otherwise find the two vertical edges that are one bar-width apart.
         int[] edge = new int[width + 1];
+        int gap = Math.max(1, Math.round(3 * s)); // edge sample distance
         int[] rows = {-15, -11, -6, 2, 9, 15};
         for (int i = 0; i <= width; i++) {
             if (Math.abs(left + i - fish) < 16 * s) continue;
             int[] change = new int[rows.length];
             for (int r = 0; r < rows.length; r++) {
                 int row = y + Math.round(rows[r] * s);
-                change[r] = Math.abs(brightness(pixel.applyAsInt(left + i + 3, row), true)
-                        - brightness(pixel.applyAsInt(left + i - 3, row), true));
+                change[r] = Math.abs(brightness(pixel.applyAsInt(left + i + gap, row), true)
+                        - brightness(pixel.applyAsInt(left + i - gap, row), true));
             }
             java.util.Arrays.sort(change);
             edge[i] = change[2];
         }
         float size = rod == 1 ? learned : SIZES[rod];
         int best = 0, centre = 0, bar = 0;
-        for (int w = (int) (width * (size - .02f)); w <= width * (size + .02f); w += 3)
+        for (int w = (int) (width * (size - .02f)); w <= width * (size + .02f); w += gap)
             for (int i = 0; i + w <= width; i++) {
-                int score = near(edge, i) + near(edge, i + w);
+                int score = near(edge, i, gap) + near(edge, i + w, gap);
                 if (score > best) { best = score; centre = left + i + w / 2; bar = w; }
             }
         return best < 45 ? null : new int[] {fish, centre, bar};
     }
 
-    private static int near(int[] edge, int i) {
+    private static int near(int[] edge, int i, int gap) {
         int max = 0;
-        for (int j = Math.max(0, i - 3); j <= Math.min(edge.length - 1, i + 3); j++) max = Math.max(max, edge[j]);
+        for (int j = Math.max(0, i - gap); j <= Math.min(edge.length - 1, i + gap); j++) max = Math.max(max, edge[j]);
         return max;
     }
 
