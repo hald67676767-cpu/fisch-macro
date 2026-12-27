@@ -33,6 +33,36 @@ final class Reel {
         return false;
     }
 
+    /** Finds the SHAKE button by the shape of its thin ring, whatever is behind it. Returns {x, y} or null. */
+    static int[] shake(IntBinaryOperator pixel, int w, int h) {
+        float radius = h * .0598f;
+        int[] dx = new int[48 * 5], dy = new int[48 * 5];
+        for (int k = 0; k < 48; k++) // five points across the ring at each angle: outside, ring x3, inside
+            for (int j = 0; j < 5; j++) {
+                float d = radius + new int[] {-7, -1, 0, 1, 7}[j];
+                dx[k * 5 + j] = (int) Math.round(d * Math.cos(k * Math.PI / 24));
+                dy[k * 5 + j] = (int) Math.round(d * Math.sin(k * Math.PI / 24));
+            }
+        for (int y = (int) (h * .1f); y < h * .8f; y += 3)
+            for (int x = (int) (w * .1f); x < w * .9f; x += 3)
+                if (onRing(pixel, x, y, dx, dy, 6, 6) >= 6 && onRing(pixel, x, y, dx, dy, 1, 36) >= 36)
+                    return new int[] {x, y};
+        return null;
+    }
+
+    // Counts angles (every step-th) where the ring is brighter than just inside and outside it.
+    private static int onRing(IntBinaryOperator pixel, int x, int y, int[] dx, int[] dy, int step, int needed) {
+        int hits = 0;
+        for (int k = 0, left = 48 / step; k < 48; k += step, left--) {
+            if (hits + left < needed) break;
+            int[] v = new int[5];
+            for (int j = 0; j < 5; j++)
+                v[j] = brightness(pixel.applyAsInt(x + dx[k * 5 + j], y + dy[k * 5 + j]), true);
+            if (Math.max(v[1], Math.max(v[2], v[3])) - Math.max(v[0], v[4]) > 20) hits++;
+        }
+        return hits;
+    }
+
     /** Black Fairy timing game: x of the marker on the knife, or -1 if the TAP box or marker isn't showing. */
     static int tapMarker(IntBinaryOperator pixel, int w, int h) {
         int cream = 0, outline = 0;

@@ -31,13 +31,13 @@ public class MacroService extends AccessibilityService {
     private WindowManager windows;
     private SharedPreferences saved;
     private View target;
-    private Button start, rodButton;
+    private Button start, rodButton, forceButton;
     private final Reel reel = new Reel();
     private int rod;
     private MediaProjection projection;
     private ImageReader reader;
     private boolean running, hold, holding, tapNow, force;
-    private long forceUntil, nextForce;
+    private long forceUntil, nextForce, nextCast, castEnd, looked;
     private int press;
     private final Path tapBox = new Path();
     private int marker = -1;
@@ -74,12 +74,13 @@ public class MacroService extends AccessibilityService {
         rod = saved.getInt("rod", 0);
         rodButton = button(menu, "Rod: " + Reel.RODS[rod], () -> showRods(menu));
         force = saved.getBoolean("force", false);
-        Button forceButton = button(menu, force ? "Force: On" : "Force: Off", () -> {});
+        forceButton = button(menu, force ? "Force: On" : "Force: Off", () -> {});
         forceButton.setOnClickListener(v -> { // Black Fairy only
             force = !force;
             forceButton.setText(force ? "Force: On" : "Force: Off");
             saved.edit().putBoolean("force", force).apply();
         });
+        forceButton.setVisibility(rod == 3 ? View.VISIBLE : View.GONE);
         button(menu, "Off", this::disableSelf);
         add(menu, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, 0, 200);
         drag(handle, menu);
@@ -105,6 +106,7 @@ public class MacroService extends AccessibilityService {
             int choice = i;
             button(items, Reel.RODS[i], () -> {
                 rod = choice;
+                forceButton.setVisibility(rod == 3 ? View.VISIBLE : View.GONE);
                 rodButton.setText("Rod: " + Reel.RODS[rod]);
                 saved.edit().putInt("rod", rod).apply();
                 closeRods();
@@ -159,13 +161,12 @@ public class MacroService extends AccessibilityService {
             row = Math.round(reader.getHeight() * .856f);
             int[] at = new int[2];
             target.getLocationOnScreen(at);
-            tapBox.reset();
-            tapBox.moveTo(reader.getWidth() * .5f, reader.getHeight() * .206f);
             touch.reset();
             touch.moveTo(at[0] + target.getWidth() / 2f, at[1] + target.getHeight() / 2f);
         }
         running = on;
         hold = tapNow = false;
+        nextCast = castEnd = 0; // cast straight away
         start.setText(on ? "Stop" : "Start");
         target.setVisibility(on ? View.INVISIBLE : View.VISIBLE);
         pump();
@@ -207,9 +208,11 @@ public class MacroService extends AccessibilityService {
             if (rod == 3) timing(Reel.tapMarker(pixel, image.getWidth(), image.getHeight()), image);
             long now = image.getTimestamp();
             if (found == null) {
-                if (now - lastTime > 250_000_000) hold = false; // ignore brief flickers
+                if (now - lastTime > 250_000_000) idle(pixel, image, now); // ignore brief flickers
                 if (now - lastTime > 1_000_000_000) forceUntil = nextForce = 0; // next fish
             } else {
+                nextCast = now + 2_500_000_000L; // after this fish
+                castEnd = 0;
                 // Holding moves the bar right. Aim slightly ahead so it doesn't overshoot.
                 int width = right - left;
                 float error = found[0] - found[1];
@@ -234,6 +237,27 @@ public class MacroService extends AccessibilityService {
         }
     }
 
+    // No reel on screen: press SHAKE when it shows, and cast again when nothing is happening.
+    private void idle(IntBinaryOperator pixel, Image image, long now) {
+        hold = now < castEnd; // a cast is a one second hold on the red circle
+        if (hold || now - looked < 200_000_000) return;
+        looked = now;
+        int[] shake = Reel.shake(pixel, image.getWidth(), image.getHeight());
+        if (shake != null) {
+            tap(shake[0], shake[1]);
+            nextCast = now + 12_000_000_000L;
+        } else if (now >= nextCast) {
+            castEnd = now + 1_000_000_000L;
+            nextCast = now + 12_000_000_000L; // cast again if nothing bites
+        }
+    }
+
+    private void tap(float x, float y) {
+        tapBox.reset();
+        tapBox.moveTo(x, y);
+        tapNow = true;
+    }
+
     // Force Soul Judgement: stay off the fish until TAP appears, only while progress is safe.
     private boolean forcing(long now, float progress) {
         if (forceUntil == 0 && now >= nextForce && progress > .5f) forceUntil = now + 6_000_000_000L;
@@ -252,7 +276,7 @@ public class MacroService extends AccessibilityService {
             float ahead = x + (x - marker) * (70_000_000f / (now - markerTime)); // allow 70 ms for the tap to land
             boolean arrives = (x - middle) * (ahead - middle) <= 0 || Math.abs(ahead - middle) < 12;
             if (arrives && now - tapped > 400_000_000) {
-                tapNow = true;
+                tap(image.getWidth() * .5f, image.getHeight() * .206f);
                 tapped = now;
             }
         }
