@@ -224,45 +224,48 @@ public class MacroService extends AccessibilityService {
     private void frame(ImageReader source) {
         try (Image image = source.acquireLatestImage()) {
             if (image == null) return;
+            if (running) steer(image);
             if (recorder != null) recorder.frame(image);
-            if (!running) return;
-            Image.Plane plane = image.getPlanes()[0];
-            ByteBuffer pixels = plane.getBuffer();
-            IntBinaryOperator pixel = (x, y) -> {
-                int i = y * plane.getRowStride() + x * plane.getPixelStride();
-                return (pixels.get(i) & 255) << 16 | (pixels.get(i + 1) & 255) << 8 | (pixels.get(i + 2) & 255);
-            };
-            int[] found = reel.find(pixel, rod, left, right, row);
-            if (rod == 3) timing(Reel.tapMarker(pixel, image.getWidth(), image.getHeight()), image);
-            long now = image.getTimestamp();
-            if (found == null) {
-                if (now - lastTime > 250_000_000) idle(image, now); // ignore brief flickers
-                if (now - lastTime > 1_000_000_000) forceUntil = nextForce = 0; // next fish
-            } else {
-                nextCast = now + 2_500_000_000L; // after this fish
-                castEnd = 0;
-                // Holding moves the bar right. Aim slightly ahead so it doesn't overshoot.
-                int width = right - left;
-                float error = found[0] - found[1];
-                float seconds = Math.max((now - lastTime) / 1e9f, .001f);
-                speed = seconds > .2f ? 0 : (speed + (error - lastError) / seconds) / 2;
-                float ahead = error + (found[2] < width * .35f ? .7f : .5f) * speed; // small bars need to react sooner
-                // The bar can't be centred on a fish this close to an edge, so rest it there.
-                // Elsewhere keep the fish in the middle of the bar.
-                float at = (found[0] - left) / (float) width, half = found[2] / 2f / width;
-                boolean want = at < half ? false : at > 1 - half ? true
-                        : Math.abs(ahead) > width * .01f ? ahead > 0 : hold;
-                if (rod == 3 && force && forcing(now, Reel.progress(pixel, left, right, row)))
-                    want = at < .45f || (at <= .55f && hold); // move the bar away from the fish
-                if (want != hold && now - switched > 100_000_000) { // 0.1 s cooldown
-                    hold = want;
-                    switched = now;
-                }
-                lastError = error;
-                lastTime = now;
-            }
-            pump();
         }
+    }
+
+    private void steer(Image image) {
+        Image.Plane plane = image.getPlanes()[0];
+        ByteBuffer pixels = plane.getBuffer();
+        IntBinaryOperator pixel = (x, y) -> {
+            int i = y * plane.getRowStride() + x * plane.getPixelStride();
+            return (pixels.get(i) & 255) << 16 | (pixels.get(i + 1) & 255) << 8 | (pixels.get(i + 2) & 255);
+        };
+        int[] found = reel.find(pixel, rod, left, right, row);
+        if (rod == 3) timing(Reel.tapMarker(pixel, image.getWidth(), image.getHeight()), image);
+        long now = image.getTimestamp();
+        if (found == null) {
+            if (now - lastTime > 250_000_000) idle(image, now); // ignore brief flickers
+            if (now - lastTime > 1_000_000_000) forceUntil = nextForce = 0; // next fish
+        } else {
+            nextCast = now + 2_500_000_000L; // after this fish
+            castEnd = 0;
+            // Holding moves the bar right. Aim slightly ahead so it doesn't overshoot.
+            int width = right - left;
+            float error = found[0] - found[1];
+            float seconds = Math.max((now - lastTime) / 1e9f, .001f);
+            speed = seconds > .2f ? 0 : (speed + (error - lastError) / seconds) / 2;
+            float ahead = error + .9f * speed; // react early so the bar swings less
+            // The bar can't be centred on a fish this close to an edge, so rest it there.
+            // Elsewhere keep the fish in the middle of the bar.
+            float at = (found[0] - left) / (float) width, half = found[2] / 2f / width;
+            boolean want = at < half ? false : at > 1 - half ? true
+                    : Math.abs(ahead) > width * .01f ? ahead > 0 : hold;
+            if (rod == 3 && force && forcing(now, Reel.progress(pixel, left, right, row)))
+                want = at < .45f || (at <= .55f && hold); // move the bar away from the fish
+            if (want != hold && now - switched > 100_000_000) { // 0.1 s cooldown
+                hold = want;
+                switched = now;
+            }
+            lastError = error;
+            lastTime = now;
+        }
+        pump();
     }
 
     // No reel on screen: press SHAKE when it shows, and cast again when nothing is happening.
