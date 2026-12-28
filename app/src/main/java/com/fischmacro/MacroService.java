@@ -220,7 +220,8 @@ public class MacroService extends AccessibilityService {
             float at = (found[0] - left) / (float) width, half = found[2] / 2f / width;
             boolean want = at < half ? false : at > 1 - half ? true
                     : Math.abs(ahead) > width * .01f ? ahead > 0 : hold;
-            if (rod == 3 && force && forcing(now, Reel.progress(pixel, left, right, row)))
+            if (rod == 3 && force && forcing(now, // a speed bonus counts as no progress, so never force then
+                    Reel.bonus(pixel, left, right, row) ? 0 : Reel.progress(pixel, left, right, row)))
                 want = at < .45f || (at <= .55f && hold); // move the bar away from the fish
             if (want != hold && now - switched > 100_000_000) { // 0.1 s cooldown
                 hold = want;

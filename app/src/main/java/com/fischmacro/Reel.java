@@ -106,6 +106,20 @@ final class Reel {
         return best / (float) (to - from);
     }
 
+    /** True if green "+X% Progress Speed" text (dark outline) shows under Black Fairy's bar. */
+    static boolean bonus(IntBinaryOperator pixel, int left, int right, int y) {
+        float s = (right - left) / 1009f;
+        int reach = Math.max(1, Math.round(4 * s)), hits = 0;
+        for (int row = y + Math.round(99 * s); row < y + Math.round(139 * s); row++)
+            for (int x = left + Math.round(373 * s); x < left + Math.round(633 * s); x++) {
+                int c = pixel.applyAsInt(x, row), r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+                if (g - r <= 8 || g - b <= 5) continue;
+                for (int dx = -reach; dx <= reach; dx++)
+                    if (dark(pixel.applyAsInt(x + dx, row), 80)) { hits++; break; }
+            }
+        return hits > 100 * s * s;
+    }
+
     private int[] other(IntBinaryOperator pixel, int rod, int left, int right, int y, float s) {
         int width = right - left, fish = -1, run = 0;
         for (int x = left + (rod == 3 ? Math.round(18 * s) : 0); x <= right && fish < 0; x++) {
