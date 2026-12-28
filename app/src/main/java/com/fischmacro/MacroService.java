@@ -9,7 +9,6 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.graphics.*;
-import android.graphics.drawable.GradientDrawable;
 import android.hardware.display.DisplayManager;
 import android.media.Image;
 import android.media.ImageReader;
@@ -20,7 +19,6 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.view.*;
 import android.view.accessibility.AccessibilityEvent;
-import android.widget.*;
 import java.nio.ByteBuffer;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -37,7 +35,7 @@ public class MacroService extends AccessibilityService {
     private WindowManager windows;
     private SharedPreferences saved;
     private View target;
-    private Button start, rodButton, forceButton, recordButton;
+    private Menu menu;
     private Recorder recorder;
     private final Reel reel = new Reel();
     private int rod;
@@ -52,103 +50,69 @@ public class MacroService extends AccessibilityService {
     private int left, right, row;
     private float lastError, speed;
     private long lastTime, switched, pressed;
-    private ScrollView list;
 
     @Override protected void onServiceConnected() {
         instance = this;
         windows = getSystemService(WindowManager.class);
         saved = getSharedPreferences("positions", MODE_PRIVATE);
-        GradientDrawable ring = new GradientDrawable();
-        ring.setShape(GradientDrawable.OVAL);
-        ring.setColor(0x55FF0000);
-        ring.setStroke(3, 0xFFFF0000);
-        target = new View(this);
-        target.setBackground(ring);
+        // The cast spot: a soft ring with a dot where the finger will press.
+        target = new View(this) {
+            private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas canvas) {
+                float c = getWidth() / 2f;
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(0x55E5484D);
+                canvas.drawCircle(c, c, c - 4, paint);
+                paint.setColor(0xFFFFFFFF);
+                canvas.drawCircle(c, c, 7, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(5);
+                paint.setColor(Ui.RED);
+                canvas.drawCircle(c, c, c - 4, paint);
+            }
+        };
         add(target, 100, 100, saved.getInt("x", 300), saved.getInt("y", 600));
         drag(target, target);
-
-        LinearLayout menu = new LinearLayout(this);
-        menu.setBackgroundColor(0xCC000000);
-        TextView handle = new TextView(this);
-        handle.setText("  MOVE  ");
-        handle.setTextColor(0xFFFFFFFF);
-        menu.addView(handle);
-        start = button(menu, "Start", () -> {
-            if (running) run(false);
-            else if (projection != null) run(true);
-            else startActivity(new Intent(this, CaptureActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        });
-        rod = saved.getInt("rod", 0);
-        rodButton = button(menu, "Rod: " + Reel.RODS[rod], () -> showRods(menu));
+        Ui.popIn(target, 300);
+        rod = saved.getInt("rod", 1); // Normal to begin with
         force = saved.getBoolean("force", false);
-        forceButton = button(menu, force ? "Force: On" : "Force: Off", () -> {});
-        forceButton.setOnClickListener(v -> { // Black Fairy only
-            force = !force;
-            forceButton.setText(force ? "Force: On" : "Force: Off");
-            saved.edit().putBoolean("force", force).apply();
-        });
-        forceButton.setVisibility(rod == 3 ? View.VISIBLE : View.GONE);
-        recordButton = button(menu, "Record", this::record);
-        button(menu, "Off", this::disableSelf);
-        add(menu, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, 0, 200);
-        drag(handle, menu);
+        menu = new Menu(this, windows, saved, rod, force);
     }
 
-    private void record() {
+    void toggle() {
+        if (running) run(false);
+        else if (projection != null) run(true);
+        else startActivity(new Intent(this, CaptureActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+
+    void chooseRod(int choice) {
+        rod = choice;
+        saved.edit().putInt("rod", rod).apply();
+        menu.setRod(rod);
+    }
+
+    void toggleForce() { // Black Fairy only
+        force = !force;
+        saved.edit().putBoolean("force", force).apply();
+        menu.setForce(force);
+    }
+
+    void record() {
         if (recorder != null) {
             recorder.stop();
         } else if (projection == null) {
-            recordButton.setText("Start first");
+            menu.setStatus("Start first");
         } else try {
             recorder = new Recorder(this, projection, reader.getWidth(), reader.getHeight(), () -> {
                 recorder = null;
-                recordButton.setText("Record");
+                menu.setRecording(false);
+                if (!running) menu.setStatus("Video saved");
             });
-            recordButton.setText("Stop rec");
+            menu.setRecording(true);
         } catch (Exception e) {
-            recordButton.setText("Can't record");
+            menu.setStatus("Can't record");
             android.util.Log.e("fisch", "record", e);
         }
-    }
-
-    private Button button(LinearLayout menu, String label, Runnable action) {
-        Button button = new Button(this);
-        button.setText(label);
-        button.setOnClickListener(v -> action.run());
-        menu.addView(button);
-        return button;
-    }
-
-    // A list under the Rod button, three rows tall; scroll for the rest.
-    private void showRods(LinearLayout menu) {
-        if (list != null) {
-            closeRods();
-            return;
-        }
-        LinearLayout items = new LinearLayout(this);
-        items.setOrientation(LinearLayout.VERTICAL);
-        for (int i = 0; i < Reel.RODS.length; i++) {
-            int choice = i;
-            button(items, Reel.RODS[i], () -> {
-                rod = choice;
-                forceButton.setVisibility(rod == 3 ? View.VISIBLE : View.GONE);
-                rodButton.setText("Rod: " + Reel.RODS[rod]);
-                saved.edit().putInt("rod", rod).apply();
-                closeRods();
-            });
-        }
-        list = new ScrollView(this);
-        list.setBackgroundColor(0xCC000000);
-        list.setScrollbarFadingEnabled(false);
-        list.addView(items);
-        WindowManager.LayoutParams at = (WindowManager.LayoutParams) menu.getLayoutParams();
-        add(list, Math.max(rodButton.getWidth(), 350), rodButton.getHeight() * 3,
-                at.x + rodButton.getLeft(), at.y + menu.getHeight());
-    }
-
-    private void closeRods() {
-        if (list != null) windows.removeView(list);
-        list = null;
     }
 
     private void add(View view, int width, int height, int x, int y) {
@@ -179,7 +143,6 @@ public class MacroService extends AccessibilityService {
 
     private void run(boolean on) {
         if (on) {
-            closeRods();
             // Where Fisch draws the reel bar, as fractions of the screen.
             left = Math.round(reader.getWidth() * .2983f);
             right = Math.round(reader.getWidth() * .7013f);
@@ -192,7 +155,7 @@ public class MacroService extends AccessibilityService {
         running = on;
         hold = tapNow = false;
         nextCast = castEnd = 0; // cast straight away
-        start.setText(on ? "Stop" : "Start");
+        menu.setRunning(on);
         target.setVisibility(on ? View.INVISIBLE : View.VISIBLE);
         pump();
     }
@@ -201,7 +164,7 @@ public class MacroService extends AccessibilityService {
         getSystemService(NotificationManager.class).createNotificationChannel(
                 new NotificationChannel("capture", "Screen capture", NotificationManager.IMPORTANCE_LOW));
         startForeground(1, new Notification.Builder(this, "capture").setContentTitle("Fisch Macro")
-                .setSmallIcon(android.R.drawable.ic_menu_view).build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+                .setSmallIcon(R.drawable.fish).build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
         projection = getSystemService(MediaProjectionManager.class).getMediaProjection(result, data);
         projection.registerCallback(new MediaProjection.Callback() {
             @Override public void onStop() {
@@ -243,6 +206,7 @@ public class MacroService extends AccessibilityService {
             if (now - lastTime > 250_000_000) idle(image, now); // ignore brief flickers
             if (now - lastTime > 1_000_000_000) forceUntil = nextForce = 0; // next fish
         } else {
+            menu.setStatus("Reeling");
             nextCast = now + 2_500_000_000L; // after this fish
             castEnd = 0;
             // Holding moves the bar right. Aim slightly ahead so it doesn't overshoot.
@@ -271,6 +235,7 @@ public class MacroService extends AccessibilityService {
     // No reel on screen: press SHAKE when it shows, and cast again when nothing is happening.
     private void idle(Image image, long now) {
         hold = now < castEnd; // a cast is a one second hold on the red circle
+        menu.setStatus(hold ? "Casting" : "Waiting");
         if (hold || now - looked < 200_000_000) return;
         looked = now;
         if (scanning) return;
@@ -302,6 +267,7 @@ public class MacroService extends AccessibilityService {
         scanning = false;
         if (!running || lastTime > now) return; // stopped, or a reel started meanwhile
         if (shake != null) {
+            menu.setStatus("Shake!");
             tap(shake[0], shake[1]);
             nextCast = now + 12_000_000_000L;
         } else if (now >= nextCast) {
