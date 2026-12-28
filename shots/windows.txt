@@ -1,0 +1,6 @@
+  Window #2 Window{892e59b u0 com.fischmacro}:
+    Frames: parent=[0,0][2504,2256] display=[0,0][2504,2256] frame=[0,150][1436,340] last=[0,150][1436,340] insetsChanged=false
+  Window #3 Window{328c07f u0 com.fischmacro}:
+    Frames: parent=[0,0][2504,2256] display=[0,0][2504,2256] frame=[300,600][400,700] last=[300,600][400,700] insetsChanged=false
+  Window #8 Window{f5f7f28 u0 Application Error: com.fischmacro}:
+  Window #9 Window{6201810 u0 ShellDropTarget}:
