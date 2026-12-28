@@ -48,7 +48,7 @@ public class MacroService extends AccessibilityService {
     private int marker = -1;
     private long markerTime, tapped;
     private int left, right, row;
-    private float lastError, speed;
+    private float lastError, speed, push;
     private long lastTime, switched, pressed;
 
     @Override protected void onServiceConnected() {
@@ -214,12 +214,14 @@ public class MacroService extends AccessibilityService {
             float error = found[0] - found[1];
             float seconds = Math.max((now - lastTime) / 1e9f, .001f);
             speed = seconds > .2f ? 0 : (speed + (error - lastError) / seconds) / 2;
-            float ahead = error + .9f * speed; // react early so the bar swings less
+            // Allow for touches that haven't moved the bar yet, or it swings past the fish.
+            push += ((hold ? 1 : -1) - push) * Math.min(seconds / .28f, 1);
+            float ahead = error + .6f * (speed - .3f * width * push);
             // The bar can't be centred on a fish this close to an edge, so rest it there.
             // Elsewhere keep the fish in the middle of the bar.
             float at = (found[0] - left) / (float) width, half = found[2] / 2f / width;
             boolean want = at < half ? false : at > 1 - half ? true
-                    : Math.abs(ahead) > width * .01f ? ahead > 0 : hold;
+                    : ahead > 0;
             if (rod == 3 && force && forcing(now, // a speed bonus counts as no progress, so never force then
                     Reel.bonus(pixel, left, right, row) ? 0 : Reel.progress(pixel, left, right, row)))
                 want = at < .45f || (at <= .55f && hold); // move the bar away from the fish
