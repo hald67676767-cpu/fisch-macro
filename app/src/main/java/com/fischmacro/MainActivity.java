@@ -34,7 +34,7 @@ public class MainActivity extends Activity {
                 "3.  Scroll to the bottom, tick Fisch Macro and tap Allow.",
                 "No such menu? In Accessibility, open Installed apps and switch Fisch Macro on. If it says restricted: App info  ›  ⋮  ›  Allow restricted settings.",
                 "4.  Open Fisch, pick your rod in the menu and put the red circle on open water.",
-                "5.  Press Start and share your entire screen. Don't tap Android's round Fisch button: it turns the macro off.",
+                "5.  Press Start and share your entire screen. Android's round Fisch button turns the macro off and on.",
                 "Videos from Record are saved in Movies/FischMacro, without sound."};
         for (int i = 0; i < steps.length; i++) {
             TextView step = text(steps[i], 14, 0xFFDCE8F5);
