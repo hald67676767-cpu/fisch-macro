@@ -8,13 +8,17 @@ a am start -n com.fischmacro/.MainActivity; shot 1-setup 8
 a settings put secure enabled_accessibility_services com.fischmacro/com.fischmacro.MacroService
 a settings put secure accessibility_enabled 1
 sleep 5; a input keyevent HOME; shot 2-menu 8
-a input tap 684 300; shot 3-rods
-a input swipe 684 650 684 420 400; shot 4-rods-scrolled
-a input tap 684 470; shot 5-chosen
-a input tap 374 300; shot 6-running 8
-a input tap 1015 300; shot 7-recording 5
-a input tap 1015 300; shot 8-saved 4
+a input tap 683 245; shot 3-rods
+a input swipe 683 650 683 300 200; sleep 1; a input swipe 683 650 683 300 200; shot 4-rods-end
+a input tap 683 413; shot 5-black-fairy
+a input tap 1008 245; shot 6-force-on
+a input tap 373 245; shot 7-running 25
+a input tap 1315 245; shot 8-recording 6
+a input tap 1315 245; shot 9-saved 4
 a ls -l /sdcard/Movies/FischMacro > shots/videos.txt 2>&1
-a input tap 374 300; sleep 2
-a dumpsys window windows | grep -A14 "com.fischmacro" | grep -E "Window #|mFrame|frame=" > shots/windows.txt
-adb logcat -d | grep -E "AndroidRuntime|FATAL|fisch" | grep -v "PackageManager\|ActivityManager" | tail -80 > shots/log.txt
+a input tap 373 245; shot 10-stopped
+a input tap 1528 245; shot 11-bubble
+a input tap 79 229; shot 12-restored
+a input tap 1650 245; shot 13-off-asks 1
+a input tap 1650 245; shot 14-off 3
+adb logcat -d | grep -E "AndroidRuntime|FATAL| E fisch|com.fischmacro.*Exception" | tail -60 > shots/log.txt

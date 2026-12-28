@@ -42,6 +42,7 @@ final class Menu {
         panel.setPadding(dp(6), dp(6), dp(6), dp(6));
         panel.setBackground(Ui.panel(service));
         panel.setClipChildren(false);
+        panel.setBaselineAligned(false); // keeps the padded Record button level with the rest
 
         LinearLayout grip = new LinearLayout(service);
         grip.setOrientation(LinearLayout.VERTICAL);
@@ -237,7 +238,7 @@ final class Menu {
         list.addView(items);
         int[] at = new int[2];
         rod.getLocationOnScreen(at);
-        WindowManager.LayoutParams p = place(Math.max(rod.getWidth(), dp(150)), dp(156),
+        WindowManager.LayoutParams p = place(Math.max(rod.getWidth(), dp(150)), dp(150),
                 at[0], at[1] + rod.getHeight() + dp(8));
         p.flags |= WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
         windows.addView(list, p);
