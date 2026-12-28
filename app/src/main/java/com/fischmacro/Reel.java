@@ -46,7 +46,10 @@ final class Reel {
                 dy[k * 5 + j] = (int) Math.round(d * Math.sin(k * Math.PI / 24));
             }
         // Search rows on all CPU cores at once.
-        return IntStream.iterate((int) (h * .1f), y -> y < h * .8f, y -> y + 3).boxed().parallel().map(y -> {
+        // (IntStream.iterate would be neater, but Android 14 doesn't have this form of it.)
+        int top = (int) (h * .1f), rows = ((int) Math.ceil(h * .8f - top) + 2) / 3;
+        return IntStream.range(0, rows).parallel().mapToObj(i -> {
+            int y = top + i * 3;
             for (int x = (int) (w * .1f); x < w * (y > h * .55f ? .78f : .9f); x += 3) // skip the cast button
                 if (onRing(pixel, x, y, dx, dy, 6, 6) >= 6 && onRing(pixel, x, y, dx, dy, 1, 36) >= 36)
                     return new int[] {x, y};
