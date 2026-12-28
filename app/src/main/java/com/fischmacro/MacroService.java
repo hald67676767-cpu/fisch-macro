@@ -143,10 +143,11 @@ public class MacroService extends AccessibilityService {
 
     private void run(boolean on) {
         if (on) {
-            // Where Fisch draws the reel bar, as fractions of the screen.
-            left = Math.round(reader.getWidth() * .2983f);
-            right = Math.round(reader.getWidth() * .7013f);
-            row = Math.round(reader.getHeight() * .856f);
+            // Where Fisch draws the reel bar, as fractions of the screen. Wide screens (folded, most phones) differ.
+            boolean wide = reader.getWidth() > reader.getHeight() * 1.7f;
+            left = Math.round(reader.getWidth() * (wide ? .3143f : .2983f));
+            right = Math.round(reader.getWidth() * (wide ? .6851f : .7013f));
+            row = Math.round(reader.getHeight() * (wide ? .828f : .856f));
             int[] at = new int[2];
             target.getLocationOnScreen(at);
             touch.reset();
