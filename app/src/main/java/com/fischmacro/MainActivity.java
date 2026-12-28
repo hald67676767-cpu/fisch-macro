@@ -29,10 +29,12 @@ public class MainActivity extends Activity {
         size.topMargin = size.bottomMargin = Ui.dp(this, 16);
         page.addView(button, size);
         String[] steps = {
-                "1.  Turn on Fisch Macro in Accessibility. Do this while not on a call.",
-                "2.  If it says restricted: App info  ›  ⋮  ›  Allow restricted settings.",
-                "3.  Open Fisch, pick your rod in the menu and put the red circle on open water.",
-                "4.  Press Start and share your entire screen.",
+                "1.  While not on a call, press the button above, then open Accessibility shortcuts.",
+                "2.  Tap Accessibility button/gesture (not Quick panel buttons), then Select actions.",
+                "3.  Scroll to the bottom, tick Fisch Macro and tap Allow.",
+                "No such menu? In Accessibility, open Installed apps and switch Fisch Macro on. If it says restricted: App info  ›  ⋮  ›  Allow restricted settings.",
+                "4.  Open Fisch, pick your rod in the menu and put the red circle on open water.",
+                "5.  Press Start and share your entire screen. Don't tap Android's round Fisch button: it turns the macro off.",
                 "Videos from Record are saved in Movies/FischMacro, without sound."};
         for (int i = 0; i < steps.length; i++) {
             TextView step = text(steps[i], 14, 0xFFDCE8F5);
