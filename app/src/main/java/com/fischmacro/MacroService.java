@@ -42,7 +42,7 @@ public class MacroService extends AccessibilityService {
     private MediaProjection projection;
     private ImageReader reader;
     private boolean running, hold, holding, tapNow, force;
-    private long forceUntil, nextForce, nextCast, castEnd, looked;
+    private long plain, forceUntil, nextForce, nextCast, castEnd, looked;
     private int press;
     private final Path tapBox = new Path();
     private int marker = -1;
@@ -223,8 +223,10 @@ public class MacroService extends AccessibilityService {
             float at = (found[0] - left) / (float) width, half = found[2] / 2f / width;
             boolean want = at < half ? false : at > 1 - half ? true
                     : ahead > 0;
-            if (rod == 3 && force && forcing(now, // a speed bonus counts as no progress, so never force then
-                    Reel.bonus(pixel, left, right, row) ? 0 : Reel.progress(pixel, left, right, row)))
+            boolean force3 = rod == 3 && force;
+            // A bonus must show for half a second, because scenery can fake one for a moment.
+            if (force3 && !Reel.bonus(pixel, left, right, row)) plain = now;
+            if (force3 && forcing(now, now - plain > 500_000_000 ? 0 : Reel.progress(pixel, left, right, row)))
                 want = at < .45f || (at <= .55f && hold); // move the bar away from the fish
             if (want != hold && now - switched > 100_000_000) { // 0.1 s cooldown
                 hold = want;
@@ -304,7 +306,7 @@ public class MacroService extends AccessibilityService {
             float ahead = x + (x - marker) * (70_000_000f / (now - markerTime)); // allow 70 ms for the tap to land
             boolean arrives = (x - middle) * (ahead - middle) <= 0 || Math.abs(ahead - middle) < 12;
             if (arrives && now - tapped > 400_000_000) {
-                tap(image.getWidth() * .5f, image.getHeight() * .206f);
+                tap(image.getWidth() * .5f, image.getHeight() * (image.getWidth() > image.getHeight() * 1.7f ? .278f : .206f));
                 tapped = now;
             }
         }

@@ -72,17 +72,19 @@ final class Reel {
 
     /** Black Fairy timing game: x of the marker on the knife, or -1 if the TAP box or marker isn't showing. */
     static int tapMarker(IntBinaryOperator pixel, int w, int h) {
+        boolean wide = w > h * 1.7f; // folded and most phones lay this out differently
+        float textY = wide ? .278f : .2035f, markerY = wide ? .439f : .6525f;
         int cream = 0, outline = 0;
         for (int x = (int) (w * .43f); x < w * .574f; x++) {
-            int c = pixel.applyAsInt(x, (int) (h * .2035f)), r = c >> 16 & 255, b = c & 255;
+            int c = pixel.applyAsInt(x, (int) (h * textY)), r = c >> 16 & 255, b = c & 255;
             if (brightness(c, false) > 170 && r - b > 8 && r - b < 60) cream++;
             if (dark(c, 60)) outline++;
         }
-        if (cream < w * .02f || outline < w * .006f) return -1;
+        if (cream < w * (wide ? .01f : .02f) || outline < w * .006f) return -1;
         int run = 0;
         for (int x = (int) (w * .375f); x < w * .625f; x++) {
-            int c = pixel.applyAsInt(x, (int) (h * .6525f)), r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
-            if (g > 90 && g - r > 10 && g - b > 25) run++;
+            int c = pixel.applyAsInt(x, (int) (h * markerY)), r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+            if (wide ? g > 60 && g - r > 6 && g - b > 12 : g > 90 && g - r > 10 && g - b > 25) run++;
             else {
                 if (run >= w * .002f && run < w * .008f) return x - run / 2 - 1;
                 run = 0;
@@ -106,7 +108,7 @@ final class Reel {
         return best / (float) (to - from);
     }
 
-    /** True if green "+X% Progress Speed" text (dark outline) shows under Black Fairy's bar. */
+    /** True if "+X% Progress Speed" shows under Black Fairy's bar. No text or "-X%" gives false. */
     static boolean bonus(IntBinaryOperator pixel, int left, int right, int y) {
         float s = (right - left) / 1009f;
         int reach = Math.max(1, Math.round(4 * s)), hits = 0;
@@ -117,7 +119,20 @@ final class Reel {
                 for (int dx = -reach; dx <= reach; dx++)
                     if (dark(pixel.applyAsInt(x + dx, row), 80)) { hits++; break; }
             }
-        return hits > 100 * s * s;
+        if (hits <= 100 * s * s) return false;
+        // Both signs look alike in colour. The first letter's height tells them apart: a minus is flat.
+        int top = Integer.MAX_VALUE, bottom = 0, end = left + Math.round(650 * s);
+        for (int x = left + Math.round(360 * s); x < end; x++) {
+            int found = 0, high = Integer.MAX_VALUE, low = 0;
+            for (int row = y + Math.round(104 * s); row < y + Math.round(132 * s); row++)
+                if (dark(pixel.applyAsInt(x, row), 60)) { high = Math.min(high, row); low = row; found++; }
+            if (end == left + Math.round(650 * s)) {
+                if (found < 2) continue;
+                end = x + Math.round(8 * s); // the first letter starts here
+            }
+            if (found > 0) { top = Math.min(top, high); bottom = Math.max(bottom, low); }
+        }
+        return bottom - top > 8 * s;
     }
 
     private int[] other(IntBinaryOperator pixel, int rod, int left, int right, int y, float s) {
