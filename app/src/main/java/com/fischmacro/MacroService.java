@@ -240,6 +240,9 @@ public class MacroService extends AccessibilityService {
             float at = (target - left) / (float) width, half = found[2] / 2f / width;
             boolean want = at < half ? false : at > 1 - half ? true
                     : ahead > 0;
+            // A note the bar doesn't cover yet has little time left: brake much later than for fish.
+            if (rod == 6 && now < noteUntil && Math.abs(noteX - found[1]) > .3f * found[2])
+                want = noteX - found[1] + .45f * (speed - .2f * width * push) > 0;
             boolean force3 = rod == 3 && force;
             // A bonus must show for half a second, because scenery can fake one for a moment.
             if (force3 && !Reel.bonus(pixel, left, right, row)) plain = now;
@@ -263,7 +266,7 @@ public class MacroService extends AccessibilityService {
             noteX = note[0]; // keep aiming here until it lands, even once it's hidden by the fish icon
             noteUntil = now + (long) ((row - note[1]) / (800 * s) * 1e9f) + 100_000_000; // notes fall about this fast
         }
-        int reach = (int) (found[2] * .25f); // keeps the note well inside the bar, even if it wobbles
+        int reach = (int) (found[2] * .15f); // keeps the note well inside the bar, even if it wobbles
         return now < noteUntil ? Math.max(noteX - reach, Math.min(noteX + reach, found[0])) : found[0];
     }
 

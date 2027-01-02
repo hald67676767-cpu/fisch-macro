@@ -206,13 +206,13 @@ final class Reel {
     /** Pinion's Aria: {x, bottom y} of the lowest falling music note above the reel, or null. Only things
      *  that have moved down count, so white text like the name over your head is ignored. time is in ns. */
     int[] falling(IntBinaryOperator pixel, int left, int right, int y, int h, long time) {
-        if (time - glanced < 60_000_000) return falling;
+        if (time - glanced < 40_000_000) return falling;
         float s = (right - left) / 1009f;
         List<int[]> notes = notes(pixel, left, right, y, h);
         falling = null;
         for (int[] note : notes) // lowest first
             for (int[] old : before)
-                if (falling == null && Math.abs(note[0] - old[0]) < 30 * s && note[1] - old[1] > 25 * s
+                if (falling == null && Math.abs(note[0] - old[0]) < 30 * s && note[1] - old[1] > 18 * s
                         && note[1] - old[1] < 200 * s) falling = note;
         before = notes;
         glanced = time;
