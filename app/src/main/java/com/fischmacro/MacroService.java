@@ -257,11 +257,11 @@ public class MacroService extends AccessibilityService {
 
     // Pinion's Aria: get under the falling note, staying as near the fish as that allows.
     private int aim(IntBinaryOperator pixel, int[] found, int height, long now) {
-        int[] note = Reel.note(pixel, left, right, row, height);
-        if (note != null && note[1] > height * .4f // low enough to be worth chasing
-                && (now > noteUntil || Math.abs(note[0] - noteX) < (right - left) * .04f)) {
+        float s = (right - left) / 1009f;
+        int[] note = reel.falling(pixel, left, right, row, height, now);
+        if (note != null && (now > noteUntil || Math.abs(note[0] - noteX) < 40 * s)) {
             noteX = note[0]; // keep aiming here until it lands, even once it's hidden by the fish icon
-            noteUntil = now + (long) ((row - note[1]) / (height * .29f) * 1e9f) + 150_000_000;
+            noteUntil = now + (long) ((row - note[1]) / (800 * s) * 1e9f) + 100_000_000; // notes fall about this fast
         }
         int reach = (int) (found[2] * .25f); // keeps the note well inside the bar, even if it wobbles
         return now < noteUntil ? Math.max(noteX - reach, Math.min(noteX + reach, found[0])) : found[0];

@@ -1,5 +1,7 @@
 package com.fischmacro;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.IntBinaryOperator;
 import java.util.stream.IntStream;
@@ -197,20 +199,43 @@ final class Reel {
         return best < width * .15f || best > width * .85f ? null : new int[] {fish, bestStart + best / 2, best};
     }
 
-    /** Pinion's Aria: {x, bottom y} of the lowest falling music note above the reel, or null. h is screen height. */
-    static int[] note(IntBinaryOperator pixel, int left, int right, int y, int h) {
+    private List<int[]> before = new ArrayList<>();
+    private long glanced;
+    private int[] falling;
+
+    /** Pinion's Aria: {x, bottom y} of the lowest falling music note above the reel, or null. Only things
+     *  that have moved down count, so white text like the name over your head is ignored. time is in ns. */
+    int[] falling(IntBinaryOperator pixel, int left, int right, int y, int h, long time) {
+        if (time - glanced < 60_000_000) return falling;
+        float s = (right - left) / 1009f;
+        List<int[]> notes = notes(pixel, left, right, y, h);
+        falling = null;
+        for (int[] note : notes) // lowest first
+            for (int[] old : before)
+                if (falling == null && Math.abs(note[0] - old[0]) < 30 * s && note[1] - old[1] > 25 * s
+                        && note[1] - old[1] < 200 * s) falling = note;
+        before = notes;
+        glanced = time;
+        return falling;
+    }
+
+    private static List<int[]> notes(IntBinaryOperator pixel, int left, int right, int y, int h) {
         float s = (right - left) / 1009f;
         int step = Math.max(2, Math.round(6 * s)), size = Math.round(48 * s);
-        for (int row = y - Math.round(90 * s); row > h * .25f; row -= step)
+        List<int[]> notes = new ArrayList<>();
+        for (int row = y - Math.round(150 * s); row > h * .08f && notes.size() < 6; row -= step)
+            search:
             for (int x = left; x <= right; x += step) {
                 if (!white(pixel.applyAsInt(x, row))) continue;
+                for (int[] n : notes)
+                    if (Math.abs(x - n[0]) < size * 2 && n[1] - row < size * 2) continue search;
                 int hits = 0, sum = 0; // a note is a whole cluster, not a speck
                 for (int yy = row - size; yy <= row; yy += step)
                     for (int xx = x - size / 2; xx <= x + size; xx += step)
                         if (white(pixel.applyAsInt(xx, yy))) { hits++; sum += xx; }
-                if (hits >= 8 && hits <= 55) return new int[] {sum / hits, row};
+                if (hits >= 8 && hits <= 55) notes.add(new int[] {sum / hits, row});
             }
-        return null;
+        return notes;
     }
 
     private static boolean white(int c) {
