@@ -216,7 +216,8 @@ public class MacroService extends AccessibilityService {
             int target = rod == 6 ? aim(pixel, found, image.getHeight(), now) : found[0];
             float error = target - found[1];
             float seconds = Math.max((now - lastTime) / 1e9f, .001f);
-            speed = seconds > .2f || Math.abs(error - lastError) > width * .08f ? 0 // the target jumped : (speed + (error - lastError) / seconds) / 2;
+            speed = seconds > .2f || Math.abs(error - lastError) > width * .08f ? 0 // 0 if the target jumped
+                    : (speed + (error - lastError) / seconds) / 2;
             // Allow for touches that haven't moved the bar yet, or it swings past the fish.
             push += ((hold ? 1 : -1) - push) * Math.min(seconds / .28f, 1);
             float ahead = error + .6f * (speed - .3f * width * push);
