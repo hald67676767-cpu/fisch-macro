@@ -6,7 +6,7 @@ import java.util.stream.IntStream;
 
 /** Finds the fish and control bar. left/right/y describe the middle line of the reel track. */
 final class Reel {
-    static final String[] RODS = {"Milk", "Normal", "Astraeus", "Black Fairy", "Santa", "Lemonade"};
+    static final String[] RODS = {"Milk", "Normal", "Astraeus", "Black Fairy", "Santa", "Lemonade", "Pinion"};
     // Bar width as a fraction of the track, measured from screenshots.
     private static final float[] SIZES = {.57f, .52f, .74f, .57f, .50f};
     private float learned = SIZES[1];
@@ -18,7 +18,7 @@ final class Reel {
         if (width < 100) return null;
         if (rod == 0) return milk(pixel, left, right, y);
         if ((rod == 2 || rod == 3) && !progressBar(pixel, rod, left, y, s)) return null;
-        return other(pixel, rod, left, right, y, s);
+        return rod == 6 ? pinion(pixel, left, right, y, s) : other(pixel, rod, left, right, y, s);
     }
 
     // Busy scenery can look like these two fish markers, so also require their progress bar.
@@ -133,6 +133,49 @@ final class Reel {
             if (found > 0) { top = Math.min(top, high); bottom = Math.max(bottom, low); }
         }
         return bottom - top > 8 * s;
+    }
+
+    // Pinion's Aria: a pale blue bar that stands taller than its track, and a cyan fish line above both.
+    private static int[] pinion(IntBinaryOperator pixel, int left, int right, int y, float s) {
+        int width = right - left, fish = -1, run = 0;
+        for (int x = left; x <= right && fish < 0; x++) {
+            int c = pixel.applyAsInt(x, y - Math.round(38 * s)), r = c >> 16 & 255, g = c >> 8 & 255;
+            if (g > 170 && g - r > 60) run++;
+            else {
+                if (run >= 3 * s && run <= 24 * s) fish = x - run / 2 - 1;
+                run = 0;
+            }
+        }
+        if (fish < 0) return null;
+        int start = -1, end = -1, best = 0, bestStart = 0;
+        for (int x = left; x <= right; x++) {
+            int c = pixel.applyAsInt(x, y - Math.round(28 * s)), r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+            if (r <= 150 || g <= 180 || b <= 200) continue;
+            if (start < 0 || x - end > 35 * s) start = x; // bridge the fish line
+            end = x;
+            if (end - start > best) { best = end - start; bestStart = start; }
+        }
+        return best < width * .15f || best > width * .85f ? null : new int[] {fish, bestStart + best / 2, best};
+    }
+
+    /** Pinion's Aria: {x, bottom y} of the lowest falling music note above the reel, or null. h is screen height. */
+    static int[] note(IntBinaryOperator pixel, int left, int right, int y, int h) {
+        float s = (right - left) / 1009f;
+        int step = Math.max(2, Math.round(6 * s)), size = Math.round(48 * s);
+        for (int row = y - Math.round(90 * s); row > h * .25f; row -= step)
+            for (int x = left; x <= right; x += step) {
+                if (!white(pixel.applyAsInt(x, row))) continue;
+                int hits = 0, sum = 0; // a note is a whole cluster, not a speck
+                for (int yy = row - size; yy <= row; yy += step)
+                    for (int xx = x - size / 2; xx <= x + size; xx += step)
+                        if (white(pixel.applyAsInt(xx, yy))) { hits++; sum += xx; }
+                if (hits >= 8 && hits <= 55) return new int[] {sum / hits, row};
+            }
+        return null;
+    }
+
+    private static boolean white(int c) {
+        return (c >> 16 & 255) > 180 && (c >> 8 & 255) > 190 && (c & 255) > 225;
     }
 
     private int[] other(IntBinaryOperator pixel, int rod, int left, int right, int y, float s) {

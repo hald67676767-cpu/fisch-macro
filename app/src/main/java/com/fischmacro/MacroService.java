@@ -42,7 +42,8 @@ public class MacroService extends AccessibilityService {
     private MediaProjection projection;
     private ImageReader reader;
     private boolean running, hold, holding, tapNow, force;
-    private long plain, forceUntil, nextForce, nextCast, castEnd, looked;
+    private int noteX;
+    private long noteUntil, plain, forceUntil, nextForce, nextCast, castEnd, looked;
     private int press;
     private final Path tapBox = new Path();
     private int marker = -1;
@@ -212,15 +213,16 @@ public class MacroService extends AccessibilityService {
             castEnd = 0;
             // Holding moves the bar right. Aim slightly ahead so it doesn't overshoot.
             int width = right - left;
-            float error = found[0] - found[1];
+            int target = rod == 6 ? aim(pixel, found, image.getHeight(), now) : found[0];
+            float error = target - found[1];
             float seconds = Math.max((now - lastTime) / 1e9f, .001f);
-            speed = seconds > .2f ? 0 : (speed + (error - lastError) / seconds) / 2;
+            speed = seconds > .2f || Math.abs(error - lastError) > width * .08f ? 0 // the target jumped : (speed + (error - lastError) / seconds) / 2;
             // Allow for touches that haven't moved the bar yet, or it swings past the fish.
             push += ((hold ? 1 : -1) - push) * Math.min(seconds / .28f, 1);
             float ahead = error + .6f * (speed - .3f * width * push);
             // The bar can't be centred on a fish this close to an edge, so rest it there.
             // Elsewhere keep the fish in the middle of the bar.
-            float at = (found[0] - left) / (float) width, half = found[2] / 2f / width;
+            float at = (target - left) / (float) width, half = found[2] / 2f / width;
             boolean want = at < half ? false : at > 1 - half ? true
                     : ahead > 0;
             boolean force3 = rod == 3 && force;
@@ -236,6 +238,18 @@ public class MacroService extends AccessibilityService {
             lastTime = now;
         }
         pump();
+    }
+
+    // Pinion's Aria: get under the falling note, staying as near the fish as that allows.
+    private int aim(IntBinaryOperator pixel, int[] found, int height, long now) {
+        int[] note = Reel.note(pixel, left, right, row, height);
+        if (note != null && note[1] > height * .4f // low enough to be worth chasing
+                && (now > noteUntil || Math.abs(note[0] - noteX) < (right - left) * .04f)) {
+            noteX = note[0]; // keep aiming here until it lands, even once it's hidden by the fish icon
+            noteUntil = now + (long) ((row - note[1]) / (height * .29f) * 1e9f) + 150_000_000;
+        }
+        int reach = (int) (found[2] * .4f);
+        return now < noteUntil ? Math.max(noteX - reach, Math.min(noteX + reach, found[0])) : found[0];
     }
 
     // No reel on screen: press SHAKE when it shows, and cast again when nothing is happening.

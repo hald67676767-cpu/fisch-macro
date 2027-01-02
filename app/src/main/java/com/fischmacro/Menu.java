@@ -11,7 +11,7 @@ import android.widget.*;
 /** The floating menu: buttons, rod list and the small bubble it shrinks into. */
 final class Menu {
     // The order rods are listed in. Normal comes first; the numbers are Reel.RODS positions.
-    private static final int[] ORDER = {1, 0, 2, 3, 4, 5};
+    private static final int[] ORDER = {1, 0, 2, 3, 4, 5, 6};
     private final MacroService service;
     private final WindowManager windows;
     private final SharedPreferences saved;
