@@ -35,6 +35,44 @@ final class Reel {
         return false;
     }
 
+    /** Finds the reel on any screen shape from the little progress bar under it, which is always centred:
+     *  a white fill, then a dark rest with a pale rim. Returns {left, right, y} of the track, or null. */
+    static int[] track(IntBinaryOperator pixel, int w, int h) {
+        int middle = w / 2;
+        for (int row = (int) (h * .7f); row < h * .97f; row += 3) {
+            int x = middle;
+            while (x < middle + h * .3f && brightness(pixel.applyAsInt(x, row), false) > 140) x++; // the filled part
+            int from = x;
+            while (x < middle + h * .3f && dark(pixel.applyAsInt(x, row), 70)) x++;
+            int half = x - middle;
+            float s = half / 272f; // 1 on the screen everything else was measured on
+            if (x - from < 12 || half < h * .09f || half > h * .27f || 1008 * s > w * .55f
+                    || brightness(pixel.applyAsInt(x + 1, row), false) <= 90) continue; // the rim
+            // The dark end must be a thin strip. The white end must be level with it, unless a bright
+            // floor behind hides its shape.
+            int[] end = strip(pixel, x - 6, row, s), start = strip(pixel, middle - half + 7, row, s);
+            if (end == null || (start == null ? brightness(pixel.applyAsInt(middle - half + 7, row), false) <= 140
+                    : Math.abs(end[0] - start[0]) > 4)) continue;
+            return new int[] {middle - Math.round(504 * s), middle + Math.round(504 * s), end[0] - Math.round(75 * s)};
+        }
+        return null;
+    }
+
+    // {centre y} of the thin all-white or all-dark strip through this point, or null if there isn't one.
+    private static int[] strip(IntBinaryOperator pixel, int x, int row, float s) {
+        boolean white = brightness(pixel.applyAsInt(x, row), false) > 140;
+        if (!white && !dark(pixel.applyAsInt(x, row), 70)) return null;
+        int[] end = new int[2];
+        for (int way = 0; way < 2; way++) {
+            int d = 0, c;
+            do c = pixel.applyAsInt(x, row + (way * 2 - 1) * ++d);
+            while (d < 20 * s && (white ? brightness(c, false) > 140 : dark(c, 70)));
+            end[way] = row + (way * 2 - 1) * d;
+        }
+        int height = end[1] - end[0];
+        return height < 6 * s || height > 19 * s ? null : new int[] {(end[0] + end[1]) / 2};
+    }
+
     /** Finds the SHAKE button by the shape of its thin ring, whatever is behind it. size is the ring radius as a fraction of screen height. */
     static int[] shake(IntBinaryOperator pixel, int w, int h, float size) {
         float radius = h * size;

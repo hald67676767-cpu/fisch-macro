@@ -43,6 +43,8 @@ public class MacroService extends AccessibilityService {
     private ImageReader reader;
     private boolean running, hold, holding, tapNow, force;
     private int noteX;
+    private int[] seen;
+    private long sought;
     private long noteUntil, plain, forceUntil, nextForce, nextCast, castEnd, looked;
     private int press;
     private final Path tapBox = new Path();
@@ -202,6 +204,18 @@ public class MacroService extends AccessibilityService {
             return (pixels.get(i) & 255) << 16 | (pixels.get(i + 1) & 255) << 8 | (pixels.get(i + 2) & 255);
         };
         int[] found = reel.find(pixel, rod, left, right, row);
+        // Nothing where expected: this screen may be a different shape, so look for the reel (Normal rod only so far).
+        if (found == null && rod == 1 && image.getTimestamp() - sought > 300_000_000) {
+            sought = image.getTimestamp();
+            int[] track = Reel.track(pixel, image.getWidth(), image.getHeight());
+            // Move there once two looks in a row agree.
+            if (track != null && seen != null && Math.abs(track[0] - seen[0]) < 8 && Math.abs(track[2] - seen[2]) < 8) {
+                left = track[0];
+                right = track[1];
+                row = track[2];
+            }
+            seen = track;
+        }
         if (rod == 3) timing(Reel.tapMarker(pixel, image.getWidth(), image.getHeight()), image);
         long now = image.getTimestamp();
         if (found == null) {
