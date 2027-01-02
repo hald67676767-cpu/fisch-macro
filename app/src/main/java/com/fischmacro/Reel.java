@@ -223,7 +223,7 @@ final class Reel {
         float s = (right - left) / 1009f;
         int step = Math.max(2, Math.round(6 * s)), size = Math.round(48 * s);
         List<int[]> notes = new ArrayList<>();
-        for (int row = y - Math.round(150 * s); row > h * .08f && notes.size() < 6; row -= step)
+        for (int row = y - Math.round(150 * s); row > h * .08f && notes.size() < 10; row -= step)
             search:
             for (int x = left; x <= right; x += step) {
                 if (!white(pixel.applyAsInt(x, row))) continue;
@@ -233,13 +233,13 @@ final class Reel {
                 for (int yy = row - size; yy <= row; yy += step)
                     for (int xx = x - size / 2; xx <= x + size; xx += step)
                         if (white(pixel.applyAsInt(xx, yy))) { hits++; sum += xx; }
-                if (hits >= 8 && hits <= 55) notes.add(new int[] {sum / hits, row});
+                if (hits >= 5 && hits <= 75) notes.add(new int[] {sum / hits, row}); // a single note is thin
             }
         return notes;
     }
 
     private static boolean white(int c) {
-        return (c >> 16 & 255) > 180 && (c >> 8 & 255) > 190 && (c & 255) > 225;
+        return (c >> 16 & 255) > 180 && (c >> 8 & 255) > 172 && (c & 255) > 225; // white to pale pink
     }
 
     private int[] other(IntBinaryOperator pixel, int rod, int left, int right, int y, float s) {
