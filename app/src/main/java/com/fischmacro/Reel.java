@@ -188,7 +188,8 @@ final class Reel {
         int start = -1, end = -1, best = 0, bestStart = 0;
         for (int x = left; x <= right; x++) {
             int c = pixel.applyAsInt(x, y - Math.round(28 * s)), r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
-            if (r <= 150 || g <= 180 || b <= 200) continue;
+            boolean pale = r > 150 && g > 180 && b > 200, flash = r > 195 && b > 95 && r - b > 40; // flashes red
+            if (!pale && !flash) continue;
             if (start < 0 || x - end > 35 * s) start = x; // bridge the fish line
             end = x;
             if (end - start > best) { best = end - start; bestStart = start; }

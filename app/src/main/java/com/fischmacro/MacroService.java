@@ -263,7 +263,7 @@ public class MacroService extends AccessibilityService {
             noteX = note[0]; // keep aiming here until it lands, even once it's hidden by the fish icon
             noteUntil = now + (long) ((row - note[1]) / (height * .29f) * 1e9f) + 150_000_000;
         }
-        int reach = (int) (found[2] * .4f);
+        int reach = (int) (found[2] * .25f); // keeps the note well inside the bar, even if it wobbles
         return now < noteUntil ? Math.max(noteX - reach, Math.min(noteX + reach, found[0])) : found[0];
     }
 
